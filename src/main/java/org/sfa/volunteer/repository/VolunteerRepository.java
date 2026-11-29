@@ -8,7 +8,8 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface VolunteerRepository extends JpaRepository<Volunteer, Integer> {
+public interface VolunteerRepository extends JpaRepository<Volunteer, String> {
 
     Volunteer findVolunteerByUserId(String userId);
+    Optional<Volunteer> findByUser_Id(String userId);
 }

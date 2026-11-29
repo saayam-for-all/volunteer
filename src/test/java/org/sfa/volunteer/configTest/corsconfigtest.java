@@ -32,7 +32,7 @@ public class corsconfigtest {
     @Test
     public void testCorsConfig() throws Exception{
         mockMvc.perform(options(allowedOrigin)
-                .header("Origin", allowedOrigin))
+                        .header("Origin", allowedOrigin))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Access-Control-Allow-Origin", allowedOrigin))
                 .andExpect(header().string("Access-Control-Allow-Methods", String.join(",", allowedMethods)))

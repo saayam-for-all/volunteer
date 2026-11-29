@@ -5,20 +5,24 @@ import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.sfa.volunteer.VolunteerApplication;
-import org.sfa.volunteer.dto.response.UserProfileResponse;
-import org.sfa.volunteer.service.ProfileImageStorageService;
+import org.sfa.volunteer.exception.UserNotFoundException;
+import org.sfa.volunteer.service.IdFileStorageService;
 import org.sfa.volunteer.service.UserService;
+import org.sfa.volunteer.service.VolunteerService;
+import org.sfa.volunteer.util.Cors;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-
+import org.springframework.web.server.ResponseStatusException;
+//import org.sfa.volunteer.config.db.DbRegion;
+//import org.sfa.volunteer.config.db.DbRegionContext;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
-import org.sfa.volunteer.util.Cors;
 
-public class ViewProfileImageHandler implements RequestHandler<Map<String, Object>, Map<String, Object>> {
+public class ViewGovernmentIdHandler
+        implements RequestHandler<Map<String, Object>, Map<String, Object>> {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -31,12 +35,16 @@ public class ViewProfileImageHandler implements RequestHandler<Map<String, Objec
                     )
                     .run();
 
-    private final ProfileImageStorageService storage = CTX.getBean(ProfileImageStorageService.class);
+    private final IdFileStorageService storage =
+            CTX.getBean(IdFileStorageService.class);
+    private final VolunteerService volunteerService =
+            CTX.getBean(VolunteerService.class);
     private final UserService userService = CTX.getBean(UserService.class);
 
     @Override
     public Map<String, Object> handleRequest(Map<String, Object> event, Context context) {
         try {
+
             String region = header(event, "X-Dev-Region", "us-east-1");
 
             Map<String, Object> body = readJsonBody(event);
@@ -47,11 +55,36 @@ public class ViewProfileImageHandler implements RequestHandler<Map<String, Objec
                 return resp;
             }
 
+            Object tempDocObj = body.get("tempDoc");
+
+            if (tempDocObj == null) {
+                context.getLogger().log("tempDoc missing in request body\n");
+                return apiError(400, "tempDoc is required");
+            }
+
+            Boolean tempDoc;
+
+            if (tempDocObj instanceof Boolean) {
+                tempDoc = (Boolean) tempDocObj;
+            } else if (tempDocObj instanceof String) {
+                tempDoc = Boolean.valueOf((String) tempDocObj);
+            } else {
+                context.getLogger().log("Invalid tempDoc type: " + tempDocObj.getClass().getName() + "\n");
+                return apiError(400, "tempDoc must be true or false");
+            }
+
+            context.getLogger().log("tempDoc: " + tempDoc + "\n");
+
+            //          DbRegion region = volunteerService.getRegionById(userId);
+//
+//            DbRegionContext.set(region);
+
             // AUTH
             AuthInfo auth = authInfoFromEvent(event);
             authorizeUser(auth, userId);
 
-            var imgOpt = storage.download(userId, region);
+            var imgOpt = storage.download(userId,region,tempDoc);
+
             if (imgOpt.isEmpty()) {
                 Map<String, Object> resp = apiNoContent();
                 debugResponse(context, "VIEW_204", resp);
@@ -59,38 +92,45 @@ public class ViewProfileImageHandler implements RequestHandler<Map<String, Objec
             }
 
             var img = imgOpt.get();
-            String base64Body = Base64.getEncoder().encodeToString(img.bytes());
 
             Map<String, Object> resp = new HashMap<>();
             resp.put("statusCode", 200);
 
-            // CORS headers + real image content-type
             Map<String, String> h = Cors.headers("POST,OPTIONS");
-            h.put("Content-Type", img.contentType());
-
+            h.put("Content-Type", img.contentType()); // "image/jpeg"
             resp.put("headers", h);
-            resp.put("isBase64Encoded", true);
-            resp.put("body", base64Body);
 
-            debugResponse(context, "VIEW_200", resp);
+            resp.put("isBase64Encoded", true);
+            resp.put("body", Base64.getEncoder().encodeToString(img.bytes()));
+
+            debugResponse(context, "VIEW_200_IMAGE", resp);
             return resp;
 
         } catch (Forbidden ex) {
-            Map<String, Object> resp = apiError(403, ex.getMessage());
-            debugResponse(context, "VIEW_403", resp);
-            return resp;
-
+            return apiErrorWithMethods(403, ex.getMessage(), "POST,OPTIONS");
         } catch (Exception e) {
-            Map<String, Object> resp = apiError(500, safeMsg(e));
-            debugResponse(context, "VIEW_500", resp);
-            return resp;
+            return handleKnownExceptions(e, "POST,OPTIONS");
         }
+        //           finally {
+//               DbRegionContext.clear(); // CLEAR DATABASE HERE
+//        }
     }
 
-    // ---------------- AUTH ----------------
+    // ---------------- AUTH (REST API + Cognito authorizer) ----------------
 
     private static class Forbidden extends RuntimeException {
         Forbidden(String msg) { super(msg); }
+    }
+
+    private static Map<String, Object> apiNoContent() {
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("statusCode", 204);
+        Map<String, String> h = Cors.headers("POST,OPTIONS");
+        h.remove("Content-Type");
+        resp.put("headers", h);
+        resp.put("isBase64Encoded", false);
+        resp.put("body", "");
+        return resp;
     }
 
     private record AuthInfo(String email, String groups, boolean present) {}
@@ -126,52 +166,60 @@ public class ViewProfileImageHandler implements RequestHandler<Map<String, Objec
 
         if (isBlank(auth.email)) throw new Forbidden("JWT email missing");
 
-        UserProfileResponse caller;
+        String callerSid;
         try {
-            caller = userService.getUserProfileByEmail(auth.email);
+            callerSid = userService.getUserIdByEmailForAuth(auth.email);
         } catch (Exception e) {
             throw new Forbidden("JWT user not mapped to DB user");
         }
-
-        String callerSid = caller.id();
         if (isBlank(callerSid)) throw new Forbidden("JWT user not mapped to DB user");
         if (!callerSid.equals(targetUserId)) throw new Forbidden("Not allowed");
     }
 
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> claims(Map<String, Object> event) {
         Object rc = event.get("requestContext");
-        if (!(rc instanceof Map)) return Map.of();
+        if (rc instanceof Map<?, ?> rcMap) {
+            Object auth = ((Map<String, Object>) rcMap).get("authorizer");
+            if (auth instanceof Map<?, ?> authMap) {
+                Object c = ((Map<String, Object>) authMap).get("claims");
+                if (c instanceof Map<?, ?> m) return (Map<String, Object>) m;
+            }
+        }
 
-        Object auth = ((Map<String, Object>) rc).get("authorizer");
-        if (!(auth instanceof Map)) return Map.of();
+        Map<String, Object> out = new HashMap<>();
+        Object email = event.get("cognitoEmail");
+        Object groups = event.get("cognitoGroups");
 
-        Object c = ((Map<String, Object>) auth).get("claims");
-        if (c instanceof Map<?, ?> m) return (Map<String, Object>) m;
+        if (email != null) out.put("email", String.valueOf(email));
+        if (groups != null) out.put("cognito:groups", String.valueOf(groups));
 
-        return Map.of();
+        return out;
     }
 
-    // ---------------- helpers ----------------
-
-    private static Map<String, Object> apiNoContent() {
-        Map<String, Object> resp = new HashMap<>();
-        resp.put("statusCode", 204);
-        Map<String, String> h = Cors.headers("POST,OPTIONS");
-        h.remove("Content-Type");
-        resp.put("headers", h);
-        resp.put("isBase64Encoded", false);
-        resp.put("body", "");
-        return resp;
-    }
+    // ---------------- body / helpers ----------------
 
     private static Map<String, Object> readJsonBody(Map<String, Object> event) throws Exception {
-        String body = asString(event.get("body"));
-        if (body == null) body = "";
+        Object raw = event.get("body");
+        if (raw == null) return Map.of();
+
+        if (raw instanceof Map<?, ?> m) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> mm = (Map<String, Object>) m;
+            return mm;
+        }
+
+        String body = String.valueOf(raw).trim();
+        if (body.isBlank()) return Map.of();
 
         boolean isB64 = Boolean.TRUE.equals(event.get("isBase64Encoded"));
-        if (isB64 && !body.isBlank()) {
-            body = new String(Base64.getDecoder().decode(body), StandardCharsets.UTF_8);
+        if (isB64) {
+            body = new String(Base64.getDecoder().decode(body), StandardCharsets.UTF_8).trim();
+        }
+
+        if (body.startsWith("\"") && body.endsWith("\"")) {
+            body = MAPPER.readValue(body, String.class).trim();
         }
 
         if (body.isBlank()) return Map.of();
@@ -194,14 +242,18 @@ public class ViewProfileImageHandler implements RequestHandler<Map<String, Objec
         return def;
     }
 
+    private static Map<String, Object> apiJson(int status, Object payload) throws Exception {
+        Map<String, Object> resp = new HashMap<>();
+        resp.put("statusCode", status);
+        resp.put("headers", Cors.headers("POST,OPTIONS"));
+        resp.put("isBase64Encoded", false);
+        resp.put("body", MAPPER.writeValueAsString(payload));
+        return resp;
+    }
+
     private static Map<String, Object> apiError(int status, String msg) {
         try {
-            Map<String, Object> resp = new HashMap<>();
-            resp.put("statusCode", status);
-            resp.put("headers", Cors.headers("POST,OPTIONS"));
-            resp.put("isBase64Encoded", false);
-            resp.put("body", MAPPER.writeValueAsString(Map.of("message", msg)));
-            return resp;
+            return apiJson(status, Map.of("message", msg));
         } catch (Exception e) {
             Map<String, Object> resp = new HashMap<>();
             resp.put("statusCode", status);
@@ -234,6 +286,37 @@ public class ViewProfileImageHandler implements RequestHandler<Map<String, Objec
             context.getLogger().log(label + " isBase64Encoded=" + resp.get("isBase64Encoded") + "\n");
         } catch (Exception e) {
             context.getLogger().log(label + " debug failed: " + e.getMessage() + "\n");
+        }
+    }
+    private static Map<String, Object> handleKnownExceptions(Exception e, String methods) {
+        if (e instanceof UserNotFoundException unfe) {
+            return apiErrorWithMethods(404, "User not found: " + unfe.getMessage(), methods);
+        }
+
+        if (e instanceof ResponseStatusException rse) {
+            int code = rse.getStatusCode().value();
+            String msg = (rse.getReason() == null || rse.getReason().isBlank()) ? "Request failed" : rse.getReason();
+            return apiErrorWithMethods(code, msg, methods);
+        }
+
+        return apiErrorWithMethods(500, safeMsg(e), methods);
+    }
+
+    private static Map<String, Object> apiErrorWithMethods(int status, String msg, String methods) {
+        try {
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("statusCode", status);
+            resp.put("headers", Cors.headers(methods));
+            resp.put("isBase64Encoded", false);
+            resp.put("body", MAPPER.writeValueAsString(Map.of("message", msg)));
+            return resp;
+        } catch (Exception ex) {
+            Map<String, Object> resp = new HashMap<>();
+            resp.put("statusCode", status);
+            resp.put("headers", Cors.headers(methods));
+            resp.put("isBase64Encoded", false);
+            resp.put("body", "{\"message\":\"" + msg.replace("\"", "'") + "\"}");
+            return resp;
         }
     }
 }

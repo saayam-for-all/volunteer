@@ -16,7 +16,7 @@ public class CorsConfiguration {
     @Value("${cors.allowed-methods}")
     private String[] allowedMethods;
 
-    @Value("${cors.credentials}")
+    @Value("${cors.allowed.credentials}")
     private boolean allowedCredentials;
 
     @Bean

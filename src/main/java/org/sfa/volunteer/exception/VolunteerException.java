@@ -20,7 +20,7 @@ public class VolunteerException extends RuntimeException {
         return new VolunteerException(SaayamStatusCode.VOLUNTEER_EXISTS.toString(), UserId);
     }
 
-    public static VolunteerException volunteerInvalidStep(String UserId) throws Exception {
+    public static VolunteerException volunteerInvalidStep(String UserId) {
         return new VolunteerException(SaayamStatusCode.INVALID_VOLUNTEER_STEP.toString(), UserId);
     }
 

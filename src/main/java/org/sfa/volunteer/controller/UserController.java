@@ -1,25 +1,31 @@
 package org.sfa.volunteer.controller;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
+import org.sfa.volunteer.config.db.DbRegion;
+import org.sfa.volunteer.config.db.DbRegionContext;
 import org.sfa.volunteer.dto.common.SaayamResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
-import org.sfa.volunteer.dto.request.CreateUserRequest;
-import org.sfa.volunteer.dto.request.UpdateOrganizationRequest;
-import org.sfa.volunteer.dto.request.UpdateUserProfileRequest;
+import org.sfa.volunteer.dto.request.*;
 import org.sfa.volunteer.dto.response.*;
-import org.sfa.volunteer.service.ProfileImageStorageService;
+import org.sfa.volunteer.exception.UserNotFoundException;
+import org.sfa.volunteer.model.User;
+import org.sfa.volunteer.repository.UserRepository;
+import org.sfa.volunteer.service.IdFileStorageService;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.util.ResponseBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -28,22 +34,57 @@ import java.util.Map;
 public class UserController {
     private final UserService userService;
     private final ResponseBuilder responseBuilder;
+    private final UserRepository userRepository;
 
-    private final ProfileImageStorageService profileImageStorageService;
+
     private static final String HDR_REGION  = "X-Dev-Region";
 
-
+    private static final Logger log = LoggerFactory.getLogger(UserController.class);
     @Autowired
-    public UserController(UserService userService, ResponseBuilder responseBuilder, ProfileImageStorageService profileImageStorageService) {
+    public UserController(UserService userService, ResponseBuilder responseBuilder,
+                          UserRepository userRepository) {
         this.userService = userService;
         this.responseBuilder = responseBuilder;
-        this.profileImageStorageService = profileImageStorageService;
+        this.userRepository = userRepository;
     }
 
     @PostMapping
     public SaayamResponse<CreateUserResponse> createUser(@Valid @RequestBody CreateUserRequest request) {
-        CreateUserResponse response = userService.createUser(request);
-        return responseBuilder.buildSuccessResponse(SaayamStatusCode.USER_CREATED, response);
+
+        DbRegion region = DbRegion.US;
+
+        try {
+            String countryCode = request.countryCode();
+            if (countryCode == null || countryCode.isBlank()) {
+                region = DbRegion.US;
+            } else {
+                boolean isEuMember = userService.getIsEuMember(countryCode.trim());
+                region = isEuMember ? DbRegion.EU : DbRegion.US;
+            }
+
+            log.info("CreateUser request received. UserId: {}, Country: {}, Selected Region: {}",
+                    request.email(), request.countryCode(), region);
+
+            DbRegionContext.set(region);
+            log.info("DbRegionContext set to {}", region);
+
+            CreateUserResponse response = userService.createUser(request);
+
+            log.info("User created successfully. UserId: {}", response.userId());
+
+            log.info("User created successfully. response: {}", response);
+
+            return responseBuilder.buildSuccessResponse(
+                    SaayamStatusCode.USER_CREATED, new Object[]{response.userId()}, response);
+
+        } catch (Exception e) {
+            log.error("Error creating user. UserId: {}, Region: {}",
+                    request, region, e);
+            throw e;
+        } finally {
+            DbRegionContext.clear();
+            log.info("DbRegionContext cleared for UserId: {}", request);
+        }
     }
 
     @GetMapping
@@ -54,11 +95,45 @@ public class UserController {
         return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, response);
     }
 
-    @GetMapping("/profile")
-    public SaayamResponse<UserProfileResponse> getUserProfileByEmail(@Valid @RequestBody CreateUserRequest request) {
-        String email = request.email().toString();
-        UserProfileResponse response = userService.getUserProfileByEmail(email);
-        return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, new Object[]{email}, response);
+    @PostMapping("/profile/email")
+    public SaayamResponse<List<UserProfileResponse>> getUserProfileByEmail(
+            @Valid @RequestBody FindUserProfileUsingEmail request) {
+
+        String email = request.email();
+        String countryCode = request.countryCode();
+
+        try {
+            // No country means the Virginia (US) database.
+            DbRegion region = countryCode == null || countryCode.isBlank()
+                    ? DbRegion.US
+                    : (userService.getIsEuMember(countryCode.trim()) ? DbRegion.EU : DbRegion.US);
+            DbRegionContext.set(region);
+            List<UserProfileResponse> response = userService.getUserProfileByEmail(email);
+            return responseBuilder.buildSuccessResponse(
+                    SaayamStatusCode.SUCCESS, new Object[]{email}, response);
+        } finally {
+            DbRegionContext.clear();
+        }
+    }
+
+    @PostMapping("/profile/validate")
+    public SaayamResponse<ProfileCompletenessResponse> validateProfileCompleteness(
+            @Valid @RequestBody ValidateProfileRequest request) {
+
+        String userId = request.userId();
+        Boolean isEu = request.isEu();
+
+        DbRegion region = Boolean.TRUE.equals(isEu)
+                ? DbRegion.EU
+                : DbRegion.US;
+        try {
+            DbRegionContext.set(region);
+            ProfileCompletenessResponse response = userService.validateProfileCompleteness(userId);
+            return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS,
+                    new Object[]{userId}, response);
+        } finally {
+            DbRegionContext.clear();
+        }
     }
 
     @GetMapping("/profile/{userId}")
@@ -80,17 +155,80 @@ public class UserController {
     } 
 
     @GetMapping("/login/{email}")
-    public SaayamResponse<UserProfileResponse> getUserProfileAfterLogin(@PathVariable String email) {
-        UserProfileResponse response = userService.getUserProfileByEmail(email);
+    public SaayamResponse<List<UserProfileResponse>> getUserProfileAfterLogin(@PathVariable String email) {
+        List<UserProfileResponse> response = userService.getUserProfileByEmail(email);
         return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, new Object[]{email}, response);
     }
 
-    @PutMapping("/profile/{userId}")
+    @PostMapping("/profile/update")
     public SaayamResponse<UserProfileResponse> updateUserProfile(
-            @PathVariable String userId,
             @RequestBody UpdateUserProfileRequest request) {
-        UserProfileResponse response = userService.updateUserProfile(userId, request);
-        return responseBuilder.buildSuccessResponse(SaayamStatusCode.USER_ACCOUNT_UPDATED, new Object[]{userId}, response);
+        String userId = request.userId();
+
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalArgumentException("userId is required");
+        }
+
+        if (request.isEu() == null) {
+            throw new IllegalArgumentException("isEu is required and must be a boolean");
+        }
+
+        // Determine user's current region
+        DbRegion userRegion = Boolean.TRUE.equals(request.isEu())
+                ? DbRegion.EU
+                : DbRegion.US;
+
+
+        try {
+
+//
+//            if (user.getCountry() == null) {
+////
+////                if (user.getCountry() != null) {
+////                    throw new IllegalArgumentException(
+////                            "Country update is not possible for this user");
+////                }
+//
+//                boolean isEuMember = userService.getIsEuMember(request.countryCode());
+//
+//                DbRegion sentRegion = Boolean.TRUE.equals(isEuMember)
+//                        ? DbRegion.EU
+//                        : DbRegion.US;
+//                log.info("Sent Region: {}", sentRegion);
+//                log.info("User Region: {}", userRegion);
+//
+//                response = userService.moveUserProfile(
+//                        user,
+//                        request,
+//                        userRegion,
+//                        sentRegion
+//                );
+//
+//
+//            } else {
+
+                DbRegionContext.set(userRegion);
+
+            UserProfileResponse response = userService.updateUserProfile(
+                        userId,
+                        request
+                );
+
+
+            return responseBuilder.buildSuccessResponse(
+                    SaayamStatusCode.USER_ACCOUNT_UPDATED,
+                    new Object[]{userId},
+                    response
+            );
+        } catch (Exception e) {
+
+            log.error("User profile update failed for userId: {}", userId, e);
+
+            throw e;
+
+        } finally {
+            DbRegionContext.clear();
+        }
     }
 
     @PutMapping("/organization/{userId}")
@@ -105,6 +243,37 @@ public class UserController {
     public SaayamResponse<OrganizationResponse> getOrganizationByUserId(@PathVariable String userId) {
         OrganizationResponse organization = userService.getOrganizationByUserId(userId);
         return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, new Object[]{userId}, organization);
+    }
+
+    @PostMapping("/checkUserExist")
+    public SaayamResponse<UserExistsResponse> doesUserExist(@Valid @RequestBody CheckUserExistsRequest request) {
+        String countryCode = request.countryCode();
+        DbRegion region = countryCode == null || countryCode.isBlank()
+                ? DbRegion.US
+                : (userService.getIsEuMember(countryCode.trim()) ? DbRegion.EU : DbRegion.US);
+        try {
+            DbRegionContext.set(region);
+            UserExistsResponse response = userService.checkUserExists(request);
+            return responseBuilder.buildSuccessResponse(SaayamStatusCode.USER_EXISTS_CHECK, response);
+        } finally {
+            DbRegionContext.clear();
+        }
+    }
+
+    private DbRegion resolveRegion(String userId) {
+        if (userId == null || userId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId is required");
+        }
+        if (userId.startsWith("SID-EU-")) {
+            return DbRegion.EU;
+        }
+        if (userId.startsWith("SID-00-000-020-")) {
+            return DbRegion.EU;
+        }
+        if (userId.startsWith("SID")) {
+            return DbRegion.US;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown user ID format: " + userId);
     }
     /* Profile Pic Upload */
     // Helper
@@ -135,67 +304,4 @@ public class UserController {
         }
     }
 
-    // 1) UPLOAD (Base64)
-    @PostMapping("/profile-image")
-    public SaayamResponse<Map<String, Object>> uploadProfileImage(@RequestBody Map<String, String> body, HttpServletRequest req) {
-
-        String userId = body.get("userId");
-        String contentType = body.get("contentType");
-        String base64 = body.get("base64");
-
-        if (userId == null || userId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId is required");
-        }
-
-        authorize(req, userId);
-
-        var payload = profileImageStorageService.uploadBase64(
-                userId, contentType, base64, regionHint(req)
-        );
-
-        return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, payload);
-    }
-
-    // 2) VIEW (Base64 JSON)
-    @PostMapping("/profile-image/view")
-    public SaayamResponse<Map<String, Object>> viewProfileImage(@RequestBody Map<String, String> body, HttpServletRequest req) {
-        String userId = body.get("userId");
-        if (userId == null || userId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId is required");
-        }
-
-        var imgOpt = profileImageStorageService.download(userId, regionHint(req));
-        if (imgOpt.isEmpty()) {
-            return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, Map.of("found", false));
-        }
-
-        var img = imgOpt.get();
-        String base64 = Base64.getEncoder().encodeToString(img.bytes());
-
-        return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, Map.of(
-                "found", true,
-                "userId", userId,
-                "contentType", img.contentType(),
-                "base64", base64
-        ));
-    }
-
-    // 3) DELETE
-    @DeleteMapping("/profile-image")
-    public SaayamResponse<Map<String, String>> deleteProfileImage(@RequestBody Map<String, String> body, HttpServletRequest req) {
-
-        String userId = body.get("userId");
-        if (userId == null || userId.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "userId is required");
-        }
-
-        authorize(req, userId);
-
-        profileImageStorageService.delete(userId, regionHint(req));
-
-        return responseBuilder.buildSuccessResponse(
-                SaayamStatusCode.SUCCESS,
-                Map.of("userId", userId, "message", "Profile image deleted")
-        );
-    }
 }

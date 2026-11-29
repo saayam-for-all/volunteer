@@ -5,5 +5,5 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Builder;
 
 @Builder
-public record FindUserProfileUsingEmail(@NotBlank @Email String email) {
+public record FindUserProfileUsingEmail(@NotBlank @Email String email, String countryCode) {
 }

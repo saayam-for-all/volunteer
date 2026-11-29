@@ -18,7 +18,7 @@ import java.time.ZonedDateTime;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-@Table(name = "user_category")
+@Table(name = "user_categories")
 public class UserCategory {
 
     @Id

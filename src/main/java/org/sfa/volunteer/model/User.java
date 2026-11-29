@@ -8,8 +8,11 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnTransformer;
 
+import java.awt.*;
 import java.time.ZonedDateTime;
+import java.time.LocalDate;
 import java.util.Objects;
 
 @Entity
@@ -17,7 +20,10 @@ import java.util.Objects;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-@Table(name = "users")
+@Table(name = "users", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_users_primary_email_address", columnNames = "primary_email_address"),
+        @UniqueConstraint(name = "uk_users_primary_phone_number", columnNames = "primary_phone_number")
+})
 public class User {
 
     @Id
@@ -47,9 +53,17 @@ public class User {
     @Column(name = "primary_phone_number")
     private String primaryPhoneNumber;
 
-    @NotBlank(message = "Time zone cannot be blank.")
-    @Column(name = "time_zone", nullable = false)
+    @Column(name = "time_zone")
     private String timeZone;
+
+    @Column(name = "dob")
+    private LocalDate dob;
+
+    @Column(name = "is_eu", nullable = false)
+    private Boolean isEu;
+
+    @Column(name = "external_auth_provider")
+    private String externalAuthProvider;
 
     @Column(name = "profile_picture_path")
     private String profilePicturePath;
@@ -72,25 +86,26 @@ public class User {
     @Column(name = "gender")
     private String gender;
 
-    @Column(name = "last_location")
-    private String lastLocation;
+    @Column(name = "last_location", columnDefinition = "point")
+    @ColumnTransformer(write = "?::point")
+    private Point lastLocation;
 
     @Column(name = "language_1")
-    private String language1;
+    private Long language1;
 
     @Column(name = "language_2")
-    private String language2;
+    private Long language2;
 
     @Column(name = "language_3")
-    private String language3;
+    private Long language3;
 
     @Column(name = "promotion_wizard_stage")
     private Integer volunteerStage;
 
-    @Column(name = "promotion_wizard_last_update_date")
+    @Column(name = "promotion_wizard_last_updated_at")
     private ZonedDateTime volunteerUpdateDate;
 
-    @Column(name = "last_update_date")
+    @Column(name = "last_updated_at")
     private ZonedDateTime lastUpdateDate;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -108,10 +123,10 @@ public class User {
     @JsonBackReference
     private UserStatus userStatus;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_category_id", nullable = false)
-    @JsonBackReference
-    private UserCategory userCategory;
+//    @ManyToOne(fetch = FetchType.LAZY)
+//    @JoinColumn(name = "user_category_id", nullable = false)
+//    @JsonBackReference
+//    private UserCategory userCategory;
 
     @OneToOne(mappedBy = "user", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
     private UserAdditionalDetail additionalDetail;
@@ -141,7 +156,7 @@ public class User {
                 ", state=" + state +
                 ", country=" + country +
                 ", userStatus=" + userStatus +
-                ", userCategory=" + userCategory +
+               // ", userCategory=" + userCategory +
                 ", volunteerStage=" + volunteerStage +
                 ", volunteerUpdateDate=" + volunteerUpdateDate +
                 '}';

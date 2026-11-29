@@ -1,6 +1,7 @@
 package org.sfa.volunteer.handler;
 
 import com.amazonaws.services.lambda.runtime.Context;
+import com.amazonaws.services.lambda.runtime.LambdaLogger;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyRequestEvent;
 import com.amazonaws.services.lambda.runtime.events.APIGatewayProxyResponseEvent;
@@ -8,18 +9,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.sfa.volunteer.VolunteerApplication;
+import org.sfa.volunteer.config.db.DbRegion;
+import org.sfa.volunteer.config.db.DbRegionContext;
 import org.sfa.volunteer.dto.common.SaayamResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.request.CreateUserRequest;
 import org.sfa.volunteer.dto.response.CreateUserResponse;
+import org.sfa.volunteer.exception.DuplicateUserException;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.util.MessageSourceUtil;
 import org.sfa.volunteer.util.ResponseBuilder;
-import org.springframework.boot.SpringApplication;
-import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-
-import java.util.Locale;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
 import java.util.Map;
 
 public class CreateUserHandler implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
@@ -31,11 +33,19 @@ public class CreateUserHandler implements RequestHandler<APIGatewayProxyRequestE
     private static final ResponseBuilder responseBuilder;
     private static final MessageSourceUtil messageSourceUtil;
 
+    private static final ConfigurableApplicationContext applicationContext =
+            new SpringApplicationBuilder(VolunteerApplication.class)
+                    .web(WebApplicationType.NONE)
+                    .properties(
+                            "spring.main.web-application-type=none",
+                            "spring.autoconfigure.exclude=org.springframework.cloud.function.serverless.web.ServerlessAutoConfiguration"
+                    )
+                    .run();
+
     static {
-        ApplicationContext context = SpringApplication.run(VolunteerApplication.class);
-        userService = context.getBean(UserService.class);
-        responseBuilder = context.getBean(ResponseBuilder.class);
-        messageSourceUtil = context.getBean(MessageSourceUtil.class);
+        userService = applicationContext.getBean(UserService.class);
+        responseBuilder = applicationContext.getBean(ResponseBuilder.class);
+        messageSourceUtil = applicationContext.getBean(MessageSourceUtil.class);
     }
 
     @Override
@@ -43,49 +53,90 @@ public class CreateUserHandler implements RequestHandler<APIGatewayProxyRequestE
         APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent();
 
         try {
-            String lang = requestEvent.getHeaders().getOrDefault("Accept-Language", "en");
-            Locale locale = Locale.forLanguageTag(lang);
+
+            String requestBody = requestEvent.getBody();
+
+            if (requestBody == null || requestBody.isBlank()) {
+                throw new IllegalArgumentException("Request body cannot be empty");
+            }
+
+            LambdaLogger logger = context == null ? null : context.getLogger();
+            if (logger != null) logger.log("requestEvent " + requestEvent);
 
             Map<String, Object> body = parseBody(requestEvent.getBody());
             CreateUserRequest createRequest = parseRequest(body);
+
+            String countryCode = createRequest.countryCode();
+
+            DbRegion region;
+
+            if (countryCode == null || countryCode.isBlank()) {
+                region = DbRegion.US;
+            } else {
+                boolean isEuMember = userService.getIsEuMember(countryCode.trim());
+                region = isEuMember ? DbRegion.EU : DbRegion.US;
+            }
+
+            DbRegionContext.set(region);
+
+            if (logger != null) logger.log("DbRegionContext set to " + region);
+
 
             CreateUserResponse created = userService.createUser(createRequest);
 
             SaayamResponse<CreateUserResponse> successResponse = responseBuilder.buildSuccessResponse(
                     SaayamStatusCode.USER_CREATED,
-                    new Object[]{created.userId()},
-                    created
+                    new Object[]{created.userId()}, created
             );
 
             String responseBody = objectMapper.writeValueAsString(successResponse);
             response.setBody(responseBody);
-            response.setStatusCode(201); // Created
+            response.setStatusCode(200);
+        } catch (DuplicateUserException e) {
+            return errorResponse(response, 409, SaayamStatusCode.BAD_REQUEST, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return errorResponse(response, 400, SaayamStatusCode.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {
-            String lang = requestEvent.getHeaders().getOrDefault("Accept-Language", "en");
-            Locale locale = Locale.forLanguageTag(lang);
-            String errorMessage = messageSourceUtil.getMessage(SaayamStatusCode.INTERNAL_SERVER_ERROR.getCode(), null);
-
-            SaayamResponse<Void> errorResponse = responseBuilder.buildErrorResponse(
-                    500,
-                    SaayamStatusCode.INTERNAL_SERVER_ERROR,
-                    errorMessage
-            );
-
-            try {
-                String responseBody = objectMapper.writeValueAsString(errorResponse);
-                response.setBody(responseBody);
-            } catch (Exception jsonException) {
-                response.setBody("{\"message\":\"Failed to serialize error response\"}");
+            if (context != null && context.getLogger() != null) {
+                context.getLogger().log("Create user Lambda failed: " + e);
             }
-
-            response.setStatusCode(500); // Internal Server Error
+            String errorMessage = messageSourceUtil.getMessage(SaayamStatusCode.INTERNAL_SERVER_ERROR.getCode(), null);
+            return errorResponse(response, 500, SaayamStatusCode.INTERNAL_SERVER_ERROR, errorMessage);
+        } finally {
+            DbRegionContext.clear();
         }
 
         return response;
     }
 
+    private APIGatewayProxyResponseEvent errorResponse(APIGatewayProxyResponseEvent response,
+                                                       int statusCode,
+                                                       SaayamStatusCode saayamCode,
+                                                       String message) {
+        SaayamResponse<Void> errorResponse = responseBuilder.buildErrorResponse(statusCode, saayamCode, message);
+        try {
+            response.setBody(objectMapper.writeValueAsString(errorResponse));
+        } catch (Exception jsonException) {
+            response.setBody("{\"message\":\"Failed to serialize error response\"}");
+        }
+        response.setStatusCode(statusCode);
+        return response;
+    }
+
     private CreateUserRequest parseRequest(Map<String, Object> body) {
-        return objectMapper.convertValue(body, CreateUserRequest.class);
+        CreateUserRequest request = objectMapper.convertValue(body, CreateUserRequest.class);
+        require(request.firstName(), "firstName");
+        require(request.email(), "email");
+        if (!request.email().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new IllegalArgumentException("email must be valid");
+        }
+        return request;
+    }
+
+    private static void require(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " cannot be empty");
+        }
     }
 
     private Map<String, Object> parseBody(String body) {
@@ -93,7 +144,7 @@ public class CreateUserHandler implements RequestHandler<APIGatewayProxyRequestE
             return objectMapper.readValue(body, Map.class);
         } catch (Exception e) {
             // todo: define a customized error
-            throw new RuntimeException("Failed to parse request body", e);
+            throw new IllegalArgumentException("Request body must be valid JSON", e);
         }
     }
 }

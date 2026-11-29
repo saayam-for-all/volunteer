@@ -7,9 +7,11 @@ import org.sfa.volunteer.util.MessageSourceUtil;
 import org.sfa.volunteer.util.ResponseBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.WebRequest;
 
 @ControllerAdvice
@@ -42,11 +44,47 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(UserNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
     @ResponseBody
     public <T> SaayamResponse<T> handleUserNotFoundException(UserNotFoundException exception, WebRequest request) {
         String errorMessage = messageSourceUtil.getMessage(SaayamStatusCode.USER_NOT_FOUND.getCode(), new Object[]{exception.getUserId()});
         log.error("UserNotFoundException: {}", errorMessage);
         return responseBuilder.buildErrorResponse(HttpStatus.NOT_FOUND.value(), SaayamStatusCode.USER_NOT_FOUND, errorMessage);
+    }
+
+    @ExceptionHandler(StateNotFoundException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ResponseBody
+    public <T> SaayamResponse<T> handleStateNotFoundException(StateNotFoundException exception,
+                                                               WebRequest request) {
+        return responseBuilder.buildErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                SaayamStatusCode.STATE_NOT_FOUND,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(DuplicateUserException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ResponseBody
+    public <T> SaayamResponse<T> handleDuplicateUserException(DuplicateUserException exception, WebRequest request) {
+        return responseBuilder.buildErrorResponse(
+                HttpStatus.CONFLICT.value(),
+                SaayamStatusCode.BAD_REQUEST,
+                exception.getMessage());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ResponseBody
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public <T> SaayamResponse<T> handleDataIntegrityViolation(DataIntegrityViolationException exception,
+                                                               WebRequest request) {
+        String details = exception.toString().toLowerCase();
+        String message = details.contains("language_1")
+                || details.contains("language_2")
+                || details.contains("language_3")
+                ? "One or more language IDs are invalid for the selected region"
+                : "User data violates a database constraint";
+        return responseBuilder.buildErrorResponse(HttpStatus.BAD_REQUEST.value(), SaayamStatusCode.BAD_REQUEST, message);
     }
 
     @ExceptionHandler(VolunteerException.class)
