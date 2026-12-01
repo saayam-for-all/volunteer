@@ -13,52 +13,51 @@ import org.sfa.volunteer.entities.Notifications;
 
 @Repository
 public interface NotificationsRepository
-        extends JpaRepository<Notifications, Long> {
+                extends JpaRepository<Notifications, Long> {
 
-    @Query("SELECT COUNT(n) FROM Notifications n WHERE n.userId = :userId")
-    int countAllNotifications(String userId);
+        @Query("SELECT COUNT(n) FROM Notifications n WHERE n.userId = :userId")
+        int countAllNotifications(String userId);
 
-    @Query("""
-            SELECT COUNT(n)
-            FROM Notifications n
-            WHERE n.userId = :userId
-            AND n.createDttm > :watermarkTimestamp
-            """)
-    int countNewNotifications(String userId, Timestamp watermarkTimestamp);
+        @Query("""
+                        SELECT COUNT(n)
+                        FROM Notifications n
+                        WHERE n.userId = :userId
+                        AND n.createDttm > :watermarkTimestamp
+                        """)
+        int countNewNotifications(String userId, Timestamp watermarkTimestamp);
 
-    /*@Query(value = """
-                SELECT n.notificationId,
-                n.status,
-                nt.typeName,
-                n.message,
-                n.createDttm
-                FROM Notifications n
-                JOIN NotificationTypes nt ON n.typeId = nt.typeId
-                WHERE n.userId = :userId
-                ORDER BY n.createDttm DESC
-            """, countQuery = """
-            SELECT COUNT(*)
-            FROM Notifications n
-            WHERE n.userId = :userId
-            """, nativeQuery = true)
-    Page<Object[]> findNotifications(String userId, Pageable pageable);
-   */
-    @Query(
-           value = """
-           SELECT n.notificationId,
-           n.status,
-           nt.typeName,
-           n.message,
-           n.createDttm
-           FROM Notifications n
-           JOIN NotificationTypes nt ON n.typeId = nt.typeId
-           WHERE n.userId = :userId
-           ORDER BY n.createDttm DESC
-        """, countQuery = """
-        SELECT COUNT(n.notificationId)
-        FROM Notifications n
-        WHERE n.userId = :userId
-        """
-        )
-   Page<Object[]> findNotifications(@Param("userId") String userId,Pageable pageable);
+        /*
+         * @Query(value = """
+         * SELECT n.notificationId,
+         * n.status,
+         * nt.typeName,
+         * n.message,
+         * n.createDttm
+         * FROM Notifications n
+         * JOIN NotificationTypes nt ON n.typeId = nt.typeId
+         * WHERE n.userId = :userId
+         * ORDER BY n.createDttm DESC
+         * """, countQuery = """
+         * SELECT COUNT(*)
+         * FROM Notifications n
+         * WHERE n.userId = :userId
+         * """, nativeQuery = true)
+         * Page<Object[]> findNotifications(String userId, Pageable pageable);
+         */
+        @Query(value = """
+                           SELECT n.notificationId,
+                           n.status,
+                           nt.typeName,
+                           n.message,
+                           n.createDttm
+                           FROM Notifications n
+                           JOIN NotificationTypes nt ON n.typeId = nt.typeId
+                           WHERE n.userId = :userId
+                           ORDER BY n.createDttm DESC
+                        """, countQuery = """
+                        SELECT COUNT(n.notificationId)
+                        FROM Notifications n
+                        WHERE n.userId = :userId
+                        """)
+        Page<Object[]> findNotifications(@Param("userId") String userId, Pageable pageable);
 }
