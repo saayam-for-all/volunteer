@@ -5,6 +5,6 @@ import lombok.Getter;
 
 @Getter
 @AllArgsConstructor
-public class UserOrganizationNotFoundException extends RuntimeException {
-  private final String userId;
+public class StateNotFoundException extends RuntimeException {
+    private final String stateName;
 }

@@ -5,11 +5,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import org.sfa.volunteer.dto.common.SaayamResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
-import org.sfa.volunteer.dto.request.CreateUserRequest;
-import org.sfa.volunteer.dto.request.FindUserProfileUsingEmail;
-import org.sfa.volunteer.dto.request.UpdateUserProfileRequest;
-import org.sfa.volunteer.dto.request.SignOffRequest;
-import org.sfa.volunteer.dto.request.UserSkillsRequest;
+import org.sfa.volunteer.dto.request.*;
 import org.sfa.volunteer.dto.response.AddressStatusResponse;
 import org.sfa.volunteer.dto.response.CreateUserResponse;
 import org.sfa.volunteer.dto.response.PaginationResponse;
@@ -20,6 +16,9 @@ import org.sfa.volunteer.dto.response.*;
 import org.sfa.volunteer.service.ProfileImageStorageService;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.util.ResponseBuilder;
+import org.sfa.volunteer.util.AvailabilityAuthorization;
+import java.security.Principal;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -231,6 +230,35 @@ public class UserController {
         return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, new Object[]{request.getUserId()}, response);
     }
 
+    // userId goes in the JSON body, never the path or query string
+    @PostMapping("/availability")
+    public ResponseEntity<SaayamResponse<AvailabilityResponse>> getAvailability(@RequestBody AvailabilityUserRequest request, Principal principal) {
+        return availabilityResult(request.getUserId(), principal, () -> userService.getAvailability(request.getUserId()));
+    }
+
+    @PutMapping("/availability")
+    public ResponseEntity<SaayamResponse<AvailabilityResponse>> updateAvailability(@RequestBody UpdateAvailabilityRequest request, Principal principal) {
+        return availabilityResult(request.getUserId(), principal, () -> userService.updateAvailability(request));
+    }
+
+    private ResponseEntity<SaayamResponse<AvailabilityResponse>> availabilityResult(
+            String userId, Principal principal, Supplier<AvailabilityResponse> operation) {
+        try {
+            AvailabilityAuthorization.requireOwner(userService, userId, principal == null ? null : principal.getName());
+            return ResponseEntity.ok(responseBuilder.buildSuccessResponse(
+                    SaayamStatusCode.SUCCESS, new Object[]{userId}, operation.get()));
+        } catch (org.sfa.volunteer.exception.UserNotFoundException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(responseBuilder.buildErrorResponse(
+                    404, SaayamStatusCode.USER_NOT_FOUND, "User not found"));
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(responseBuilder.buildErrorResponse(
+                    e.getStatusCode().value(), SaayamStatusCode.BAD_REQUEST, e.getReason()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(responseBuilder.buildErrorResponse(
+                    400, SaayamStatusCode.BAD_REQUEST, e.getMessage()));
+        }
+    }
+
     @DeleteMapping("/profile/signoff")
     public SaayamResponse<SignOffResponse> signOffUser(
             @Valid @RequestBody SignOffRequest request) {
@@ -246,6 +274,23 @@ public class UserController {
                 response
         );
     }
+    @PostMapping("/personal-info")
+    public SaayamResponse<PersonalInfoResponse> getPersonalInfo(@RequestBody PersonalInfoRequest request) {
+        PersonalInfoResponse response = userService.getPersonalInfoById(request.userId());
+        return responseBuilder.buildSuccessResponse(SaayamStatusCode.SUCCESS, new Object[]{request.userId()}, response);
+    }
+
+    @PutMapping("/personal-info")
+    public SaayamResponse<PersonalInfoResponse> updatePersonalInfo(
+            @RequestBody UpdatePersonalInfoRequest request) {
+        PersonalInfoResponse response = userService.updatePersonalInfo(request);
+        return responseBuilder.buildSuccessResponse(
+                SaayamStatusCode.USER_ACCOUNT_UPDATED,
+                new Object[]{request.getUserId()},
+                response
+        );
+    }
+
 
     @GetMapping("/search")
     public SaayamResponse<PaginationResponse<UserProfileResponse>> searchUsers(

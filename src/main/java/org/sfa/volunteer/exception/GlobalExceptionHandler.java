@@ -99,19 +99,6 @@ public class GlobalExceptionHandler {
                 }
                 return responseBuilder.buildErrorResponse(HttpStatus.NOT_FOUND.value(), status, errorMessage);
         }
-
-        @ExceptionHandler(UserOrganizationNotFoundException.class)
-        @ResponseBody
-        public <T> SaayamResponse<T> handleUserOrganizationNotFoundException(
-                        UserOrganizationNotFoundException exception,
-                        WebRequest request) {
-                String errorMessage = messageSourceUtil.getMessage(SaayamStatusCode.ORGANIZATION_NOT_FOUND.getCode(),
-                                new Object[] { exception.getUserId() });
-                log.error("UserOrganizationNotFoundException: {}", errorMessage);
-                return responseBuilder.buildErrorResponse(HttpStatus.NOT_FOUND.value(),
-                                SaayamStatusCode.ORGANIZATION_NOT_FOUND,
-                                errorMessage);
-        }
         
         @ExceptionHandler(OrganizationNotFoundException.class)
         @ResponseStatus(HttpStatus.NOT_FOUND)
@@ -141,6 +128,24 @@ public class GlobalExceptionHandler {
                 return responseBuilder.buildErrorResponse(
                                 HttpStatus.NOT_FOUND.value(),
                                 SaayamStatusCode.COUNTRY_NOT_FOUND,
+                                errorMessage);
+        }
+
+        @ExceptionHandler(StateNotFoundException.class)
+        @ResponseBody
+        public <T> SaayamResponse<T> handleStateNotFoundException(
+                        StateNotFoundException exception,
+                        WebRequest request) {
+
+                String errorMessage = messageSourceUtil.getMessage(
+                                SaayamStatusCode.STATE_NOT_FOUND.getCode(),
+                                new Object[] { exception.getStateName() });
+
+                log.error("StateNotFoundException: {}", errorMessage);
+
+                return responseBuilder.buildErrorResponse(
+                                HttpStatus.NOT_FOUND.value(),
+                                SaayamStatusCode.STATE_NOT_FOUND,
                                 errorMessage);
         }
 
@@ -176,7 +181,7 @@ public class GlobalExceptionHandler {
 
         @ExceptionHandler(NotificationException.class)
         @ResponseBody
-        public <T> SaayamResponse<T> handleNotificationException(NotificationException exception, WebRequest request) {
+        public <T> ResponseEntity<SaayamResponse<T>> handleNotificationException(NotificationException exception, WebRequest request) {
 
                 String errorMessage;
                 SaayamStatusCode status;
@@ -214,18 +219,49 @@ public class GlobalExceptionHandler {
                         log.error("NotificationBadRequestException: {}", errorMessage);
                         status = SaayamStatusCode.BAD_REQUEST;
                 }
-                // 4. Unknown Notification error
+                // 5. Notification not found
+                else if (exception.getMessage().contains(SaayamStatusCode.NOTIFICATION_NOT_FOUND.toString())) {
+                        errorMessage = messageSourceUtil.getMessage(
+                                        SaayamStatusCode.NOTIFICATION_NOT_FOUND.getCode(),
+                                        new Object[] { exception.getUserId() });
+                        log.error("NotificationNotFoundException: {}", errorMessage);
+                        status = SaayamStatusCode.NOTIFICATION_NOT_FOUND;
+                }
+                // 6. Notification already actioned
+                else if (exception.getMessage().contains(SaayamStatusCode.NOTIFICATION_ALREADY_ACTIONED.toString())) {
+                        errorMessage = messageSourceUtil.getMessage(
+                                        SaayamStatusCode.NOTIFICATION_ALREADY_ACTIONED.getCode(),
+                                        new Object[] { exception.getUserId() });
+                        log.error("NotificationAlreadyActionedException: {}", errorMessage);
+                        status = SaayamStatusCode.NOTIFICATION_ALREADY_ACTIONED;
+                }
+                // 7. Unknown Notification error
                 else {
                         errorMessage = "Notification error";
                         log.error("NotificationException: {}", errorMessage);
                         status = SaayamStatusCode.UNEXPECTED_ERROR;
                 }
 
-                return responseBuilder.buildErrorResponse(
-                                HttpStatus.BAD_REQUEST.value(), // All domain errors → 400
-                                status,
-                                errorMessage);
+                HttpStatus httpStatus = switch (status) {
+                        case USER_NOT_FOUND, NOTIFICATION_NOT_FOUND -> HttpStatus.NOT_FOUND;
+                        case NOTIFICATION_ALREADY_ACTIONED -> HttpStatus.CONFLICT;
+                        case DATABASE_ERROR, UNEXPECTED_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
+                        default -> HttpStatus.BAD_REQUEST;
+                };
+                return ResponseEntity.status(httpStatus).body(responseBuilder.buildErrorResponse(
+                                httpStatus.value(), status, errorMessage));
 
+        }
+
+        @ExceptionHandler(NotificationAcceptException.class)
+        @ResponseBody
+        public ResponseEntity<SaayamResponse<Object>> handleNotificationAcceptException(
+                        NotificationAcceptException exception) {
+                String message = messageSourceUtil.getMessage(exception.getStatusCode().getCode(),
+                                new Object[] { exception.getDetail() });
+                return ResponseEntity.status(exception.getHttpStatus())
+                                .body(responseBuilder.buildErrorResponse(exception.getHttpStatus().value(),
+                                                exception.getStatusCode(), message));
         }
 
 }

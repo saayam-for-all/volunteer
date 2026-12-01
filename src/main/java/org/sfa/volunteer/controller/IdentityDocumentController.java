@@ -6,12 +6,12 @@ import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.request.GetIdentityDocumentRequest;
 import org.sfa.volunteer.dto.response.IdentityDocumentMetadata;
 import org.sfa.volunteer.dto.request.UploadIdentityDocumentRequest;
-import org.sfa.volunteer.exception.ForbiddenException;
 import org.sfa.volunteer.service.IdentityDocumentStorageService;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.service.VolunteerService;
 import org.sfa.volunteer.util.JwtClaims;
 import org.sfa.volunteer.util.ResponseBuilder;
+import org.sfa.volunteer.util.IdentityDocumentAuthorizer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,7 +47,7 @@ public class IdentityDocumentController {
             @RequestHeader("Authorization") String authorization,
             @Valid @RequestBody GetIdentityDocumentRequest request) throws Exception {
 
-        authorize(authorization, request.userId());
+        authorizeRead(authorization, request.userId());
 
         IdentityDocumentMetadata metadata =
                 volunteerService.getIdentityDocumentMetadata(request.userId(), request.documentSlot());
@@ -62,14 +62,14 @@ public class IdentityDocumentController {
         @RequestHeader("Authorization") String authorization,
         @Valid @RequestBody UploadIdentityDocumentRequest request) {
 
-    	authorize(authorization, request.userId());
+                authorizeWrite(authorization, request.userId());
 
-    	Map<String, Object> result = storage.uploadBase64(
-            request.userId(), request.documentSlot(), request.documentName(),
-            request.base64(), request.expiresOn(), request.regionHint());
+                Map<String, Object> result = storage.uploadBase64(
+                request.userId(), request.documentSlot(), request.documentName(),
+                request.base64(), request.expiresOn());
 
-    	return responseBuilder.buildSuccessResponse(
-            SaayamStatusCode.IDENTITY_DOCUMENT_UPLOADED, result);
+                return responseBuilder.buildSuccessResponse(
+                SaayamStatusCode.IDENTITY_DOCUMENT_UPLOADED, result);
     }
     
    @PostMapping("/identity-document/file")
@@ -77,8 +77,8 @@ public class IdentityDocumentController {
         @RequestHeader("Authorization") String authorization,
         @Valid @RequestBody GetIdentityDocumentRequest request) {
 
-        authorize(authorization, request.userId());
-        Optional<String> url = storage.presignedUrl(request.userId(), request.documentSlot(), null);
+        authorizeRead(authorization, request.userId());
+        Optional<String> url = storage.presignedUrl(request.userId(), request.documentSlot());
 
         return url.isEmpty()
                 ? ResponseEntity.noContent().build()
@@ -86,23 +86,24 @@ public class IdentityDocumentController {
                         SaayamStatusCode.SUCCESS, Map.of("url", url.get())));
     }
 
-    private void authorizeUser(JwtClaims claims, String targetUserId) {
-        if (isAdmin(claims.groups())) return;
+    private void authorizeRead(String authorization, String targetUserId) {
+    JwtClaims claims = JwtClaims.parse(authorization);
 
-        if (!userService.isEmailOwnedByUser(targetUserId, claims.email())) {
-            throw new ForbiddenException("Not allowed");
-        }
+    IdentityDocumentAuthorizer.requireReadAccess(
+            userService,
+            targetUserId,
+            claims.email(),
+            claims.groups()
+        );
     }
 
-    private void authorize(String authorization, String targetUserId) {
-        authorizeUser(JwtClaims.parse(authorization), targetUserId);
-    }
-    
-    private boolean isAdmin(String groups) {
-        if (groups == null || groups.isBlank()) return false;
-        for (String g : groups.split(",")) {
-            if (g.trim().equalsIgnoreCase("admin")) return true;
+        private void authorizeWrite(String authorization, String targetUserId) {
+                JwtClaims claims = JwtClaims.parse(authorization);
+
+                IdentityDocumentAuthorizer.requireWriteAccess(
+                userService,
+                targetUserId,
+                claims.email()
+                );
         }
-        return false;
-    }
 }

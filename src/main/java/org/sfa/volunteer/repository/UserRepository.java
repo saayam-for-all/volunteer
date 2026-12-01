@@ -5,6 +5,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -15,6 +17,10 @@ import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, String> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :userId")
+    Optional<User> findAvailabilityUserForUpdate(@Param("userId") String userId);
 
     List<User> findByPrimaryEmailAddress(String email);
 
@@ -42,6 +48,11 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Query("update User u set u.profilePicturePath = :s3Uri, u.lastUpdateDate = :now where u.id = :userId")
     int updateProfilePicturePath(@Param("userId") String userId, @Param("s3Uri") String s3Uri,
             @Param("now") ZonedDateTime now);
+
+    // Availability must not save unrelated User columns whose mappings may have schema drift.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.timeZone = :timezone where u.id = :userId")
+    int updateAvailabilityTimezone(@Param("userId") String userId, @Param("timezone") String timezone);
 
     @Query("""
             select u from User u

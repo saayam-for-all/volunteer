@@ -1,15 +1,14 @@
 package org.sfa.volunteer.service.impl;
 
 import org.springframework.http.HttpStatus;
+import jakarta.transaction.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import jakarta.transaction.Transactional;
 import org.sfa.volunteer.dto.request.VolunteerRequest;
 import org.sfa.volunteer.dto.request.VolunteerUserAvailabilityRequest;
 import org.sfa.volunteer.dto.response.PaginationResponse;
 import org.sfa.volunteer.dto.response.VolunteerResponse;
-import org.sfa.volunteer.dto.response.VolunteerUserAvailabilityResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.exception.VolunteerException;
@@ -17,10 +16,8 @@ import org.sfa.volunteer.exception.IdentityDocumentException;
 import org.sfa.volunteer.model.DocumentStatus;
 import org.sfa.volunteer.model.User;
 import org.sfa.volunteer.model.Volunteer;
-import org.sfa.volunteer.model.VolunteerUserAvailability;
 import org.sfa.volunteer.repository.UserRepository;
 import org.sfa.volunteer.repository.VolunteerRepository;
-import org.sfa.volunteer.repository.VolunteerUserAvailabilityRepository;
 import org.sfa.volunteer.dto.response.IdentityDocumentMetadata;
 import org.sfa.volunteer.service.VolunteerService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +37,6 @@ import java.util.stream.Collectors;
 public class VolunteerServiceImpl implements VolunteerService {
     private final VolunteerRepository volunteerRepository;
     private final UserRepository userRepository;
-    private final VolunteerUserAvailabilityRepository userAvailabilityRepository;
 
     // private final UserVolunteerSkillsRepository userVolunteerSkillsRepository;
 
@@ -49,12 +45,9 @@ public class VolunteerServiceImpl implements VolunteerService {
     private static final int DEFAULT_SIZE = 10;
 
     @Autowired
-    public VolunteerServiceImpl(VolunteerRepository volunteerRepository, UserRepository userRepository,
-                                VolunteerUserAvailabilityRepository volunteerUserAvailabilityRepository,
-                                VolunteerUserAvailabilityRepository userAvailabilityRepository) {
+    public VolunteerServiceImpl(VolunteerRepository volunteerRepository, UserRepository userRepository) {
         this.userRepository = userRepository;
         this.volunteerRepository = volunteerRepository;
-        this.userAvailabilityRepository = userAvailabilityRepository;
         // this.userVolunteerSkillsRepository = userVolunteerSkillsRepository;
     }
 
@@ -158,7 +151,7 @@ public class VolunteerServiceImpl implements VolunteerService {
 
        String name = (documentSlot == 1) ? volunteer.getGovtIdName1() : volunteer.getGovtIdName2();
         LocalDate expiry = (documentSlot == 1) ? volunteer.getGovtIdExpiry1() : volunteer.getGovtIdExpiry2();
-        DocumentStatus status = (expiry == null) ? null : DocumentStatus.from(expiry);
+        DocumentStatus status = (expiry == null) ? DocumentStatus.VALID : DocumentStatus.from(expiry);
 
        return new IdentityDocumentMetadata(name, expiry, status);
     }
@@ -215,55 +208,6 @@ public class VolunteerServiceImpl implements VolunteerService {
         return mapToVolunteerResponse(volunteer);
     }
 
-    @Override
-    public List<VolunteerUserAvailabilityResponse> updateVolunteerUserAvailability(String userId,
-                                                                                   List<VolunteerUserAvailabilityRequest> request) throws Exception {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new UserNotFoundException(userId));
-
-        Volunteer volunteer = volunteerRepository.findVolunteerByUserId(userId);
-        if (Objects.isNull(volunteer)) {
-            throw VolunteerException.volunteerNotFound(userId);
-        }
-
-        List<VolunteerUserAvailability> userAvailabilityList = request.stream()
-                .map(req -> mapToVolunteerUserAvailability(req, user)).collect(Collectors.toList());
-
-        List<VolunteerUserAvailability> savedAvailabilityList = userAvailabilityRepository
-                .saveAll(userAvailabilityList);
-        return savedAvailabilityList.stream().map(this::mapToVolunteerUserAvailabilityResponse)
-                .collect(Collectors.toList());
-    }
-
-    @Override
-    public List<VolunteerUserAvailabilityResponse> getVolunteerUserAvailability(String userId) {
-        Volunteer volunteer = volunteerRepository.findById(userId)
-                .orElseThrow(() -> VolunteerException.volunteerNotFound(userId));
-
-        return toAvailabilityResponses((JsonNode) volunteer.getAvailabilityTimes(), userId);
-    }
-
-    private List<VolunteerUserAvailabilityResponse> toAvailabilityResponses(JsonNode availabilityTimes, String userId) {
-        if (availabilityTimes == null || !availabilityTimes.isArray()) return List.of();
-
-        List<VolunteerUserAvailabilityRequest> reqs = new ArrayList<>();
-        for (JsonNode node : availabilityTimes) {
-            reqs.add(MAPPER.convertValue(node, VolunteerUserAvailabilityRequest.class));
-        }
-
-        // Map request -> response
-        return reqs.stream()
-                .map(r -> VolunteerUserAvailabilityResponse.builder()
-                        .id(r.id())
-                        .userId(userId)
-                        .dayOfWeek(r.dayOfWeek())
-                        .startTime(r.startTime() == null ? null : r.startTime().atZone(ZoneId.of("UTC")))
-                        .endTime(r.endTime() == null ? null : r.endTime().atZone(ZoneId.of("UTC")))
-                        .lastUpdateDate(ZonedDateTime.now(ZoneId.of("UTC")))
-                        .build()
-                )
-                .collect(Collectors.toList());
-    }
 
     // @Override
     // public UserVolunteerSkillsResponse findSkillsList() throws Exception {
@@ -324,6 +268,29 @@ public class VolunteerServiceImpl implements VolunteerService {
                 .orElseThrow(() -> VolunteerException.volunteerNotFound(userId));
 
         return documentSlot == 1 ? volunteer.getGovtIdPath1() : volunteer.getGovtIdPath2();
+    }
+
+    @Override
+    @Transactional
+    public void replaceGovtIdDocument(String userId, int documentSlot, String s3Path,
+                                    String documentName, LocalDate expiresOn) throws Exception {
+        validateSlot(documentSlot);
+        Volunteer volunteer = volunteerRepository.findById(userId)
+                .orElseThrow(() -> VolunteerException.volunteerNotFound(userId));
+
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("UTC"));
+        if (documentSlot == 1) {
+            volunteer.setGovtIdPath1(s3Path);
+            volunteer.setPath1UpdatedAt(now);
+            volunteer.setGovtIdName1(documentName);
+            volunteer.setGovtIdExpiry1(expiresOn);
+        } else {
+            volunteer.setGovtIdPath2(s3Path);
+            volunteer.setPath2UpdatedAt(now);
+            volunteer.setGovtIdName2(documentName);
+            volunteer.setGovtIdExpiry2(expiresOn);
+        }
+        volunteerRepository.save(volunteer);
     }
 
     @Override
@@ -392,47 +359,5 @@ public class VolunteerServiceImpl implements VolunteerService {
                     HttpStatus.BAD_REQUEST, "Document slot must be 1 or 2");
         }
     }
-
-    private VolunteerResponse mapToVolunteerResponse(Volunteer volunteer,
-                                                     List<VolunteerUserAvailability> availabilityList) {
-        String uid = volunteer.getUser() != null ? volunteer.getUser().getId() : volunteer.getId();
-
-        return VolunteerResponse.builder()
-                .id(uid)
-                .userId(uid)
-                .termsAndConditions(volunteer.getTermsAndConditions())
-                .termsAcceptedAt(volunteer.getTermsAcceptedAt())
-                .govtIdPath1(volunteer.getGovtIdPath1())
-                .govtIdPath2(volunteer.getGovtIdPath2())
-                .path1UpdatedAt(volunteer.getPath1UpdatedAt())
-                .path2UpdatedAt(volunteer.getPath2UpdatedAt())
-                .availabilityDays((JsonNode) volunteer.getAvailabilityDays())
-                .availabilityTimes((JsonNode) volunteer.getAvailabilityTimes())
-                .createdAt(volunteer.getCreatedAt())
-                .lastUpdatedAt(volunteer.getLastUpdatedAt())
-                .build();
-    }
-
-    private VolunteerUserAvailabilityResponse mapToVolunteerUserAvailabilityResponse(
-            VolunteerUserAvailability availability) {
-        return VolunteerUserAvailabilityResponse.builder()
-                .id(availability.getId())
-                .userId(availability.getUser().getId())
-                .dayOfWeek(availability.getDayOfWeek())
-                .startTime(availability.getStartTime())
-                .endTime(availability.getEndTime())
-                .lastUpdateDate(availability.getLastUpdateDate())
-                .build();
-    }
-
-    private VolunteerUserAvailability mapToVolunteerUserAvailability(VolunteerUserAvailabilityRequest request,
-                                                                     User user) {
-        return VolunteerUserAvailability.builder()
-                .user(user)
-                .dayOfWeek(request.dayOfWeek())
-                .startTime(ZonedDateTime.from(request.startTime()))
-                .endTime(ZonedDateTime.from(request.endTime()))
-                //.lastUpdateDate(request.lastUpdateDate())
-                .build();
-    }
 }
+
