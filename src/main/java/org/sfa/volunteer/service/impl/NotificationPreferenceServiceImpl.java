@@ -45,7 +45,8 @@ public class NotificationPreferenceServiceImpl implements NotificationPreference
 
         return GetNotificationPreferencesResponse.builder()
                 .userId(userId)
-                .preferences(rows.stream().map(NotificationPreferenceServiceImpl::toResponse).toList())
+                .preferences(rows.stream()
+                        .map(NotificationPreferenceServiceImpl::toResponse).toList())
                 .build();
     }
 
@@ -100,7 +101,8 @@ public class NotificationPreferenceServiceImpl implements NotificationPreference
                 .userId(userId)
                 .created(created)
                 .updated(updated)
-                .preferences(rows.stream().map(NotificationPreferenceServiceImpl::toResponse).toList())
+                .preferences(rows.stream().filter(row -> "EMAIL".equalsIgnoreCase(row.getChannelName()))
+                        .map(NotificationPreferenceServiceImpl::toResponse).toList())
                 .build();
     }
 
