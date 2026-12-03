@@ -5,6 +5,30 @@ cors:
   credentials: true
 
 spring:
+  application:
+    name: testVolunteerJar
+  # ba#80: Zoom/SMTP credentials live in AWS Parameter Store under /config/testVolunteerJar/
+  # (e.g. /config/testVolunteerJar/zoom-cred/ZOOM_OAUTH_ACCOUNT_ID -> zoom-cred.ZOOM_OAUTH_ACCOUNT_ID).
+  # "optional:" lets the app start locally without AWS access.
+  config:
+    import: "optional:aws-parameterstore:/config/testVolunteerJar/"
+  # Region for the Parameter Store client. Lambda always sets AWS_REGION; the default keeps
+  # local runs and CI (no AWS region/credentials) from crashing on startup.
+  cloud:
+    aws:
+      region:
+        static: ${AWS_REGION:us-east-1}
+  mail:
+    host: ${zoom-smtp.host:localhost}
+    port: ${zoom-smtp.port:1025}
+    username: ${zoom-smtp.username:}
+    password: ${zoom-smtp.password:}
+    properties:
+      mail:
+        smtp:
+          auth: ${zoom-smtp.auth:false}
+          starttls:
+            enable: ${zoom-smtp.starttls:false}
   datasource:
     url: jdbc:postgresql://localhost:5432/postgres
     username: postgres
@@ -33,3 +57,17 @@ saayam:
     maxBytes: ${SAAYAM_S3_MAX_BYTES:5242880}
     allowedMime: image/jpeg,image/png,image/webp
     keyPattern: users/%s/profile
+
+zoom:
+  api:
+    base-url: https://api.zoom.us/v2
+  oauth:
+    account-id: ${zoom-cred.ZOOM_OAUTH_ACCOUNT_ID:placeholder-account-id}
+    client-id: ${zoom-cred.ZOOM_OAUTH_CLIENT_ID:placeholder-client-id}
+    client-secret: ${zoom-cred.ZOOM_OAUTH_CLIENT_SECRET:placeholder-client-secret}
+
+# ba#80: an unreachable SMTP server must not mark the whole service DOWN
+management:
+  health:
+    mail:
+      enabled: false
