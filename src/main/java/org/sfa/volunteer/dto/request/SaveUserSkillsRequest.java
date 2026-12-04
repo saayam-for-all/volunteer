@@ -6,6 +6,7 @@ import java.util.List;
 
 @Builder
 public record SaveUserSkillsRequest(
+        Integer step,
         String userId,
         List<String> catIds
 ) {}
