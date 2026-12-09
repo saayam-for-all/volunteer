@@ -24,6 +24,13 @@ public interface VolunteerService {
 
     VolunteerResponse updateVolunteerStep1(VolunteerRequest volunteerRequest) throws Exception;
 
+    /**
+     * Saves Step 1 (terms and conditions) of the volunteer wizard. Creates the volunteer
+     * record on the first submit and updates it on later submits. Wizard progress is
+     * raised to 1 but never lowered, so resubmitting Step 1 keeps later progress.
+     */
+    VolunteerResponse saveVolunteerStep1(VolunteerRequest volunteerRequest);
+
     VolunteerResponse updateVolunteerStep2(VolunteerRequest volunteerRequest) throws Exception;
 
     VolunteerResponse updateVolunteerStep3(VolunteerRequest volunteerRequest) throws Exception;

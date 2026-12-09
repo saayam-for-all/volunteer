@@ -237,10 +237,13 @@ import java.util.stream.Collectors;
     @Override
     public WizardStatusResponse getWizardStatus(String userId) {
         UserProfileResponse userProfile = getUserProfileById(userId);
+        Integer stage = userProfile.promotionWizardStage();
 
+        // A user who hasn't completed any step has no stage saved yet; report 0 so the
+        // frontend can resume after the last completed step.
         return new WizardStatusResponse(
             userId,
-            userProfile.promotionWizardStage()
+            stage == null ? 0 : stage
         );
     }
 
