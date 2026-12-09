@@ -109,6 +109,36 @@ public class VolunteerServiceImpl implements VolunteerService {
     }
 
     @Override
+    public VolunteerResponse saveVolunteerStep1(VolunteerRequest request) {
+        if (!Boolean.TRUE.equals(request.termsAndConditions())) {
+            throw new IllegalArgumentException("Terms and conditions must be accepted");
+        }
+
+        User user = userRepository.findById(request.userId())
+                .orElseThrow(() -> new UserNotFoundException(request.userId()));
+
+        Volunteer volunteer = volunteerRepository.findById(request.userId())
+                .orElseGet(() -> Volunteer.builder().user(user).build());
+        // Keep the date the user first accepted; resubmitting Step 1 doesn't change it.
+        if (!Boolean.TRUE.equals(volunteer.getTermsAndConditions()) || volunteer.getTermsAcceptedAt() == null) {
+            volunteer.setTermsAcceptedAt(LocalDateTime.now(ZoneId.of("UTC")));
+        }
+        volunteer.setTermsAndConditions(true);
+        // Flush now so a duplicate insert from a concurrent first submit fails here, as a
+        // DataIntegrityViolationException the handler can retry as an update.
+        volunteer = volunteerRepository.saveAndFlush(volunteer);
+
+        Integer stage = user.getVolunteerStage();
+        if (stage == null || stage < 1) {
+            user.setVolunteerStage(1);
+        }
+        user.setVolunteerUpdateDate(ZonedDateTime.now(ZoneId.of("UTC")));
+        userRepository.save(user);
+
+        return mapToVolunteerResponse(volunteer);
+    }
+
+    @Override
     public VolunteerResponse updateVolunteerStep2(VolunteerRequest request) throws Exception {
         User user = userRepository.findById(request.userId())
                 .orElseThrow(() -> new UserNotFoundException(request.userId()));

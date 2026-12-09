@@ -233,4 +233,23 @@ class UserServiceImplTest {
                 UserNotFoundException.class,
                 () -> userService.getIsEu("SID-001"));
     }
+
+    @Test
+    void wizardStatusIsZeroWhenNoStepCompleted() {
+        User user = new User();
+        user.setId("SID-W0");
+        when(userRepository.findById("SID-W0")).thenReturn(Optional.of(user));
+
+        assertThat(userService.getWizardStatus("SID-W0").promotion_wizard_stage()).isZero();
+    }
+
+    @Test
+    void wizardStatusReturnsLastCompletedStep() {
+        User user = new User();
+        user.setId("SID-W3");
+        user.setVolunteerStage(3);
+        when(userRepository.findById("SID-W3")).thenReturn(Optional.of(user));
+
+        assertThat(userService.getWizardStatus("SID-W3").promotion_wizard_stage()).isEqualTo(3);
+    }
 }

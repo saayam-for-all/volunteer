@@ -14,7 +14,9 @@ import org.sfa.volunteer.VolunteerApplication;
 import org.sfa.volunteer.dto.common.SaayamResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.response.WizardStatusResponse;
+import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.service.UserService;
+import org.sfa.volunteer.util.Cors;
 import org.sfa.volunteer.util.MessageSourceUtil;
 import org.sfa.volunteer.util.ResponseBuilder;
 import org.springframework.boot.SpringApplication;
@@ -38,7 +40,12 @@ public class GetUserWizardStatusHandler implements RequestHandler<APIGatewayProx
 
     @Override
     public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent requestEvent, Context context) {
-        APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent();
+        APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent()
+                .withHeaders(Cors.headers("GET,OPTIONS"));
+
+        if ("OPTIONS".equalsIgnoreCase(requestEvent.getHttpMethod())) {
+            return response.withStatusCode(204);
+        }
 
         try {
             String lang = Optional.ofNullable(requestEvent.getHeaders())
@@ -61,6 +68,12 @@ public class GetUserWizardStatusHandler implements RequestHandler<APIGatewayProx
             String responseBody = objectMapper.writeValueAsString(successResponse);
             response.setBody(responseBody);
             response.setStatusCode(200);
+        } catch (IllegalArgumentException e) {
+            return error(response, 400, SaayamStatusCode.BAD_REQUEST, e.getMessage());
+        } catch (UserNotFoundException e) {
+            String msg = messageSourceUtil.getMessage(
+                    SaayamStatusCode.USER_NOT_FOUND.getCode(), new Object[]{ e.getUserId() });
+            return error(response, 404, SaayamStatusCode.USER_NOT_FOUND, msg);
         } catch (Exception e) {
 
             String lang = Optional.ofNullable(requestEvent.getHeaders())
@@ -88,4 +101,13 @@ public class GetUserWizardStatusHandler implements RequestHandler<APIGatewayProx
         return response;
     }
 
+    private APIGatewayProxyResponseEvent error(APIGatewayProxyResponseEvent response, int status,
+                                               SaayamStatusCode code, String message) {
+        SaayamResponse<Void> errorResponse = responseBuilder.buildErrorResponse(status, code, message);
+        try {
+            return response.withStatusCode(status).withBody(objectMapper.writeValueAsString(errorResponse));
+        } catch (Exception jsonException) {
+            return response.withStatusCode(status).withBody("{\"message\":\"Failed to serialize error response\"}");
+        }
+    }
 }
