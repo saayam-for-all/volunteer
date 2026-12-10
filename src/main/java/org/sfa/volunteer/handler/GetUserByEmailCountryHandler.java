@@ -15,6 +15,7 @@ import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.response.UserProfileResponse;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.util.MessageSourceUtil;
+import org.sfa.volunteer.util.Cors;
 import org.sfa.volunteer.util.ResponseBuilder;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
@@ -26,6 +27,7 @@ public class GetUserByEmailCountryHandler implements RequestHandler<APIGatewayPr
 
     private static final int SUCCESS_STATUS = 200;
     private static final int ERROR_STATUS = 500;
+    private static final Map<String, String> CORS_HEADERS = Cors.headers("POST,OPTIONS");
 
     private static final UserService userService;
     private static final ObjectMapper objectMapper = new ObjectMapper()
@@ -43,6 +45,14 @@ public class GetUserByEmailCountryHandler implements RequestHandler<APIGatewayPr
 
     @Override
     public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent requestEvent, Context context) {
+        APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent()
+                .withHeaders(CORS_HEADERS);
+
+        if (requestEvent != null && requestEvent.getHttpMethod() != null
+                && "OPTIONS".equalsIgnoreCase(requestEvent.getHttpMethod())) {
+            return response.withStatusCode(204);
+        }
+
         try {
             Map<String, Object> body = parseBody(requestEvent);
             String email = getRequiredBodyValue(body, "email");
@@ -62,11 +72,11 @@ public class GetUserByEmailCountryHandler implements RequestHandler<APIGatewayPr
                     profiles
             );
 
-            return new APIGatewayProxyResponseEvent()
+            return response
                     .withStatusCode(SUCCESS_STATUS)
                     .withBody(objectMapper.writeValueAsString(successResponse));
         } catch (Exception e) {
-            return buildErrorResponse();
+            return buildErrorResponse(response);
         } finally {
             DbRegionContext.clear();
         }
@@ -109,7 +119,7 @@ public class GetUserByEmailCountryHandler implements RequestHandler<APIGatewayPr
         return value.isBlank() ? null : value.trim();
     }
 
-    private APIGatewayProxyResponseEvent buildErrorResponse() {
+    private APIGatewayProxyResponseEvent buildErrorResponse(APIGatewayProxyResponseEvent response) {
         String errorMessage = messageSourceUtil.getMessage(
                 SaayamStatusCode.INTERNAL_SERVER_ERROR.getCode(), null);
         SaayamResponse<Void> errorResponse = responseBuilder.buildErrorResponse(
@@ -119,11 +129,11 @@ public class GetUserByEmailCountryHandler implements RequestHandler<APIGatewayPr
         );
 
         try {
-            return new APIGatewayProxyResponseEvent()
+            return response
                     .withStatusCode(ERROR_STATUS)
                     .withBody(objectMapper.writeValueAsString(errorResponse));
         } catch (Exception ignored) {
-            return new APIGatewayProxyResponseEvent()
+            return response
                     .withStatusCode(ERROR_STATUS)
                     .withBody("{\"message\":\"Failed to serialize error response\"}");
         }

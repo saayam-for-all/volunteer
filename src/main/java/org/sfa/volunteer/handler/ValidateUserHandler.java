@@ -17,6 +17,7 @@ import org.sfa.volunteer.dto.response.ProfileCompletenessResponse;
 import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.util.MessageSourceUtil;
+import org.sfa.volunteer.util.Cors;
 import org.sfa.volunteer.util.ResponseBuilder;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -29,6 +30,7 @@ import java.util.Map;
 
 public class ValidateUserHandler implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
 
+    private static final Map<String, String> CORS_HEADERS = Cors.headers("POST,OPTIONS");
 
     private static final ObjectMapper objectMapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
@@ -55,7 +57,13 @@ public class ValidateUserHandler implements RequestHandler<APIGatewayProxyReques
     @Override
     public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent requestEvent,
                                                        Context context) {
-        APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent();
+        APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent()
+                .withHeaders(CORS_HEADERS);
+
+        if (requestEvent != null && requestEvent.getHttpMethod() != null
+                && "OPTIONS".equalsIgnoreCase(requestEvent.getHttpMethod())) {
+            return response.withStatusCode(204);
+        }
 
         try {
             ValidationRequest request = parseRequest(requestEvent);
@@ -236,3 +244,4 @@ public class ValidateUserHandler implements RequestHandler<APIGatewayProxyReques
         }
     }
 }
+git
