@@ -13,6 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.sfa.volunteer.dto.request.VolunteerRequest;
 import org.sfa.volunteer.dto.response.VolunteerResponse;
+import org.sfa.volunteer.dto.response.WizardStatusResponse;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.service.VolunteerService;
 import org.sfa.volunteer.util.MessageSourceUtil;
@@ -167,10 +168,95 @@ class UpdateVolunteerStep1HandlerTest {
     }
 
     @Test
-    void rejectsGetWith405() {
-        APIGatewayProxyResponseEvent response = handler.handleRequest(request("GET", null, EMAIL), null);
+    void rejectsUnsupportedMethodWith405() {
+        APIGatewayProxyResponseEvent response = handler.handleRequest(request("DELETE", null, EMAIL), null);
 
         assertThat(response.getStatusCode()).isEqualTo(405);
+        assertCors(response);
+        verifyNoInteractions(volunteerService);
+    }
+
+    // GET: wizard progress, so the wizard can resume after the last completed step
+
+    private static APIGatewayProxyRequestEvent get(Map<String, String> query, String email) {
+        return request("GET", null, email).withQueryStringParameters(query);
+    }
+
+    @Test
+    void returnsProgressForOwner() throws Exception {
+        when(userService.getWizardStatus(USER_ID)).thenReturn(new WizardStatusResponse(USER_ID, 1));
+
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(200);
+        assertCors(response);
+        assertThat(response.getHeaders().get("Access-Control-Allow-Methods")).contains("GET");
+        assertThat(json(response).path("data").path("userId").asText()).isEqualTo(USER_ID);
+        assertThat(json(response).path("data").path("promotion_wizard_stage").asInt()).isEqualTo(1);
+        verifyNoInteractions(volunteerService);
+    }
+
+    @Test
+    void returnsStageZeroWhenNotStarted() throws Exception {
+        when(userService.getWizardStatus(USER_ID)).thenReturn(new WizardStatusResponse(USER_ID, 0));
+
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(200);
+        assertThat(json(response).path("data").path("promotion_wizard_stage").asInt()).isZero();
+    }
+
+    @Test
+    void acceptsUserIdAsPathParameter() {
+        when(userService.getWizardStatus(USER_ID)).thenReturn(new WizardStatusResponse(USER_ID, 1));
+
+        APIGatewayProxyRequestEvent event = request("GET", null, EMAIL).withPathParameters(Map.of("userId", USER_ID));
+
+        assertThat(handler.handleRequest(event, null).getStatusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void rejectsProgressWithoutUserIdWith400() {
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, EMAIL), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(400);
+        assertCors(response);
+    }
+
+    @Test
+    void rejectsSignedOutProgressWith401() {
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), null), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(401);
+        assertCors(response);
+    }
+
+    @Test
+    void rejectsOtherUsersProgressWith403() {
+        APIGatewayProxyResponseEvent response =
+                handler.handleRequest(get(Map.of("userId", USER_ID), "someone.else@example.org"), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(403);
+        assertCors(response);
+    }
+
+    @Test
+    void returns404ForProgressOfMissingUser() {
+        when(userService.userExists(USER_ID)).thenReturn(false);
+
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(404);
+        assertCors(response);
+    }
+
+    @Test
+    void returns500WhenProgressReadFails() {
+        when(userService.getWizardStatus(USER_ID)).thenThrow(new IllegalStateException("db down"));
+
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(500);
         assertCors(response);
     }
 

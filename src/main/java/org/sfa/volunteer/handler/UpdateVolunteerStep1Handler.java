@@ -14,6 +14,7 @@ import org.sfa.volunteer.dto.common.SaayamResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.request.VolunteerRequest;
 import org.sfa.volunteer.dto.response.VolunteerResponse;
+import org.sfa.volunteer.dto.response.WizardStatusResponse;
 import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.service.VolunteerService;
@@ -30,15 +31,17 @@ import java.util.Base64;
 import java.util.Map;
 
 /**
- * POST /v1/volunteer/VolunteerStep1: Step 1 (terms and conditions) of the "Become a Volunteer" wizard.
- * <p>
- * Body: {"step": 1, "userId": "SID-...", "termsAndConditions": true}
- * <p>
+ * /v1/volunteer/VolunteerStep1: Step 1 (terms and conditions) of the "Become a Volunteer" wizard.
+ * <ul>
+ *   <li>POST (or PUT) saves Step 1. Body: {"step": 1, "userId": "SID-...", "termsAndConditions": true}</li>
+ *   <li>GET ?userId=SID-... returns the last completed wizard step, so the wizard can resume:
+ *       {"userId": "SID-...", "promotion_wizard_stage": 0..4} (0 = not started)</li>
+ * </ul>
  * The caller must be signed in, and the userId must belong to the signed-in user (the email
  * from the API Gateway authorizer claims). Responses:
  * <ul>
- *   <li>200: acceptance saved; wizard progress is at least 1</li>
- *   <li>400: missing or invalid body, step is not 1, or terms not accepted</li>
+ *   <li>200: POST: acceptance saved; wizard progress is at least 1. GET: progress returned</li>
+ *   <li>400: missing or invalid body/userId, step is not 1, or terms not accepted</li>
  *   <li>401: no signed-in user</li>
  *   <li>403: userId belongs to another user</li>
  *   <li>404: user not found</li>
@@ -50,7 +53,7 @@ import java.util.Map;
 public class UpdateVolunteerStep1Handler
         implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
 
-    private static final String ALLOWED_METHODS = "POST,PUT,OPTIONS";
+    private static final String ALLOWED_METHODS = "GET,POST,PUT,OPTIONS";
     private static final int STEP = 1;
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
@@ -84,37 +87,62 @@ public class UpdateVolunteerStep1Handler
                 .withHeaders(Cors.headers(ALLOWED_METHODS));
 
         String method = event.getHttpMethod();
+        log.info("Step 1 request received: method={}", method);
         if ("OPTIONS".equalsIgnoreCase(method)) {
             return response.withStatusCode(204);
         }
-        if (method != null && !"POST".equalsIgnoreCase(method) && !"PUT".equalsIgnoreCase(method)) {
+        boolean isGet = "GET".equalsIgnoreCase(method);
+        if (method != null && !isGet && !"POST".equalsIgnoreCase(method) && !"PUT".equalsIgnoreCase(method)) {
+            log.warn("Step 1 rejected (405): method {} not allowed", method);
             return error(response, 405, SaayamStatusCode.BAD_REQUEST, "Method not allowed: " + method);
         }
 
+        String userId = null;
         try {
-            VolunteerRequest request = readRequest(event);
-            requireOwner(request.userId(), callerEmail(event));
+            if (isGet) {
+                userId = userIdParam(event);
+                log.info("Step 1 [{}]: progress request; checking the caller owns this user", userId);
+                requireOwner(userId, callerEmail(event), "Not allowed to view another user's volunteer application");
 
+                log.info("Step 1 [{}]: reading wizard progress from users table", userId);
+                WizardStatusResponse status = userService.getWizardStatus(userId);
+                log.info("Step 1 [{}]: progress is stage {} (200)", userId, status.promotion_wizard_stage());
+                SaayamResponse<WizardStatusResponse> success = responseBuilder.buildSuccessResponse(
+                        SaayamStatusCode.SUCCESS, new Object[]{}, status);
+                return response.withStatusCode(200).withBody(OBJECT_MAPPER.writeValueAsString(success));
+            }
+
+            VolunteerRequest request = readRequest(event);
+            userId = request.userId();
+            log.info("Step 1 [{}]: request is valid; checking the caller owns this user", userId);
+            requireOwner(userId, callerEmail(event), "Not allowed to update another user's volunteer application");
+
+            log.info("Step 1 [{}]: owner check passed; saving to database", userId);
             VolunteerResponse saved = save(request);
+            log.info("Step 1 [{}]: saved successfully (200)", userId);
 
             SaayamResponse<VolunteerResponse> success = responseBuilder.buildSuccessResponse(
                     SaayamStatusCode.VOLUNTEER_UPDATED, new Object[]{ saved.userId() }, saved);
             return response.withStatusCode(200).withBody(OBJECT_MAPPER.writeValueAsString(success));
         } catch (Unauthorized e) {
+            log.warn("Step 1 [{}] rejected (401): {}", userId, e.getMessage());
             return error(response, 401, SaayamStatusCode.UNAUTHORIZED, e.getMessage());
         } catch (Forbidden e) {
+            log.warn("Step 1 [{}] rejected (403): {}", userId, e.getMessage());
             return error(response, 403, SaayamStatusCode.FORBIDDEN, e.getMessage());
         } catch (UserNotFoundException e) {
+            log.warn("Step 1 [{}] rejected (404): user not found", userId);
             String msg = messageSourceUtil.getMessage(
                     SaayamStatusCode.USER_NOT_FOUND.getCode(), new Object[]{ e.getUserId() });
             return error(response, 404, SaayamStatusCode.USER_NOT_FOUND, msg);
         } catch (IllegalArgumentException e) {
+            log.warn("Step 1 [{}] rejected (400): {}", userId, e.getMessage());
             return error(response, 400, SaayamStatusCode.BAD_REQUEST, e.getMessage());
         } catch (JsonProcessingException e) {
-            log.warn("Invalid Step 1 request body: {}", e.getOriginalMessage());
+            log.warn("Step 1 rejected (400): invalid request body: {}", e.getOriginalMessage());
             return error(response, 400, SaayamStatusCode.BAD_REQUEST, "Invalid request body");
         } catch (Exception e) {
-            log.error("Step 1 request failed", e);
+            log.error("Step 1 [{}] failed (500): database or server error", userId, e);
             String msg = messageSourceUtil.getMessage(SaayamStatusCode.INTERNAL_SERVER_ERROR.getCode(), null);
             return error(response, 500, SaayamStatusCode.INTERNAL_SERVER_ERROR, msg);
         }
@@ -129,7 +157,7 @@ public class UpdateVolunteerStep1Handler
         try {
             return volunteerService.saveVolunteerStep1(request);
         } catch (DataIntegrityViolationException e) {
-            log.info("Step 1 insert conflicted with a concurrent submit; retrying as an update");
+            log.info("Step 1 [{}]: insert conflicted with a concurrent submit; retrying as an update", request.userId());
             return volunteerService.saveVolunteerStep1(request);
         }
     }
@@ -158,7 +186,20 @@ public class UpdateVolunteerStep1Handler
         return request;
     }
 
-    private void requireOwner(String userId, String email) {
+    /** userId for GET, from the query string (?userId=...) or a {userId} path parameter. */
+    private static String userIdParam(APIGatewayProxyRequestEvent event) {
+        String userId = null;
+        if (event.getQueryStringParameters() != null) userId = event.getQueryStringParameters().get("userId");
+        if ((userId == null || userId.isBlank()) && event.getPathParameters() != null) {
+            userId = event.getPathParameters().get("userId");
+        }
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalArgumentException("userId is required");
+        }
+        return userId.trim();
+    }
+
+    private void requireOwner(String userId, String email, String forbiddenMessage) {
         if (email == null || email.isBlank()) {
             throw new Unauthorized("Sign in to become a volunteer");
         }
@@ -166,7 +207,7 @@ public class UpdateVolunteerStep1Handler
             throw new UserNotFoundException(userId);
         }
         if (!userService.isEmailOwnedByUser(userId, email.trim())) {
-            throw new Forbidden("Not allowed to update another user's volunteer application");
+            throw new Forbidden(forbiddenMessage);
         }
     }
 
