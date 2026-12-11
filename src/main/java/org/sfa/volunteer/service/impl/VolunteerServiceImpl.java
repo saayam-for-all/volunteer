@@ -1,5 +1,6 @@
 package org.sfa.volunteer.service.impl;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import jakarta.transaction.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @Transactional
 public class VolunteerServiceImpl implements VolunteerService {
@@ -114,11 +116,14 @@ public class VolunteerServiceImpl implements VolunteerService {
             throw new IllegalArgumentException("Terms and conditions must be accepted");
         }
 
-        User user = userRepository.findById(request.userId())
-                .orElseThrow(() -> new UserNotFoundException(request.userId()));
+        String userId = request.userId();
+        log.info("Step 1 [{}]: reading user from users table", userId);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
 
-        Volunteer volunteer = volunteerRepository.findById(request.userId())
-                .orElseGet(() -> Volunteer.builder().user(user).build());
+        log.info("Step 1 [{}]: reading volunteer record from volunteer_details", userId);
+        Optional<Volunteer> existing = volunteerRepository.findById(userId);
+        Volunteer volunteer = existing.orElseGet(() -> Volunteer.builder().user(user).build());
         // Keep the date the user first accepted; resubmitting Step 1 doesn't change it.
         if (!Boolean.TRUE.equals(volunteer.getTermsAndConditions()) || volunteer.getTermsAcceptedAt() == null) {
             volunteer.setTermsAcceptedAt(LocalDateTime.now(ZoneId.of("UTC")));
@@ -126,14 +131,18 @@ public class VolunteerServiceImpl implements VolunteerService {
         volunteer.setTermsAndConditions(true);
         // Flush now so a duplicate insert from a concurrent first submit fails here, as a
         // DataIntegrityViolationException the handler can retry as an update.
+        log.info("Step 1 [{}]: {} volunteer_details row", userId, existing.isPresent() ? "updating existing" : "inserting new");
         volunteer = volunteerRepository.saveAndFlush(volunteer);
+        log.info("Step 1 [{}]: volunteer_details row saved", userId);
 
+        // Keep later progress if the user is already past Step 1.
         Integer stage = user.getVolunteerStage();
-        if (stage == null || stage < 1) {
-            user.setVolunteerStage(1);
-        }
-        user.setVolunteerUpdateDate(ZonedDateTime.now(ZoneId.of("UTC")));
-        userRepository.save(user);
+        int newStage = (stage == null || stage < 1) ? 1 : stage;
+        // Update only the wizard columns; saving the whole User would fail its validation
+        // for users with an incomplete profile (e.g. blank time zone).
+        log.info("Step 1 [{}]: updating wizard progress in users table (stage {} -> {})", userId, stage, newStage);
+        int rows = userRepository.updateVolunteerWizardProgress(user.getId(), newStage, ZonedDateTime.now(ZoneId.of("UTC")));
+        log.info("Step 1 [{}]: wizard progress updated ({} row)", userId, rows);
 
         return mapToVolunteerResponse(volunteer);
     }

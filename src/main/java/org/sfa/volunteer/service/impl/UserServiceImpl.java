@@ -236,8 +236,11 @@ import java.util.stream.Collectors;
 
     @Override
     public WizardStatusResponse getWizardStatus(String userId) {
-        UserProfileResponse userProfile = getUserProfileById(userId);
-        Integer stage = userProfile.promotionWizardStage();
+        // Read only the stage. Building the full profile also loads related tables (e.g.
+        // user_status), which the wizard doesn't need and which can fail on their own.
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
+        Integer stage = user.getVolunteerStage();
 
         // A user who hasn't completed any step has no stage saved yet; report 0 so the
         // frontend can resume after the last completed step.

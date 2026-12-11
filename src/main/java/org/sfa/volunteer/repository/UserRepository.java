@@ -54,6 +54,14 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Query("update User u set u.timeZone = :timezone where u.id = :userId")
     int updateAvailabilityTimezone(@Param("userId") String userId, @Param("timezone") String timezone);
 
+    // Volunteer wizard progress: update only the two wizard columns. Saving the whole User
+    // would run its validation (e.g. time zone must not be blank) and fail for users whose
+    // profile is incomplete, even though those fields have nothing to do with the wizard.
+    @Modifying(flushAutomatically = true)
+    @Query("update User u set u.volunteerStage = :stage, u.volunteerUpdateDate = :now where u.id = :userId")
+    int updateVolunteerWizardProgress(@Param("userId") String userId, @Param("stage") Integer stage,
+            @Param("now") ZonedDateTime now);
+
     @Query("""
             select u from User u
             where
