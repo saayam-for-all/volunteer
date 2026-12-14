@@ -24,6 +24,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -71,9 +72,9 @@ class VolunteerStep1ServiceTest {
         assertThat(saved.getValue().getUser()).isSameAs(user);
         assertThat(saved.getValue().getTermsAndConditions()).isTrue();
         assertThat(saved.getValue().getTermsAcceptedAt()).isNotNull();
-        assertThat(user.getVolunteerStage()).isEqualTo(1);
-        assertThat(user.getVolunteerUpdateDate()).isNotNull();
-        verify(userRepository).save(user);
+        verify(userRepository).updateVolunteerWizardProgress(eq(USER_ID), eq(1), any());
+        // The whole User is never saved, so its unrelated validation (e.g. time zone) can't fail Step 1.
+        verify(userRepository, never()).save(any());
         assertThat(response.userId()).isEqualTo(USER_ID);
         assertThat(response.termsAndConditions()).isTrue();
     }
@@ -91,7 +92,7 @@ class VolunteerStep1ServiceTest {
 
         verify(volunteerRepository).saveAndFlush(existing);
         assertThat(existing.getTermsAndConditions()).isTrue();
-        assertThat(user.getVolunteerStage()).isEqualTo(1);
+        verify(userRepository).updateVolunteerWizardProgress(eq(USER_ID), eq(1), any());
     }
 
     @Test
@@ -121,7 +122,7 @@ class VolunteerStep1ServiceTest {
 
         assertThat(existing.getTermsAndConditions()).isTrue();
         assertThat(existing.getTermsAcceptedAt()).isNotNull();
-        assertThat(user.getVolunteerStage()).isEqualTo(1);
+        verify(userRepository).updateVolunteerWizardProgress(eq(USER_ID), eq(1), any());
     }
 
     @Test
@@ -134,7 +135,7 @@ class VolunteerStep1ServiceTest {
 
         service.saveVolunteerStep1(accepted());
 
-        assertThat(user.getVolunteerStage()).isEqualTo(3);
+        verify(userRepository).updateVolunteerWizardProgress(eq(USER_ID), eq(3), any());
     }
 
     @ParameterizedTest

@@ -236,8 +236,11 @@ import java.util.stream.Collectors;
 
     @Override
     public WizardStatusResponse getWizardStatus(String userId) {
-        UserProfileResponse userProfile = getUserProfileById(userId);
-        Integer stage = userProfile.promotionWizardStage();
+        // Read only the stage. Building the full profile also loads related tables (e.g.
+        // user_status), which the wizard doesn't need and which can fail on their own.
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
+        Integer stage = user.getVolunteerStage();
 
         // A user who hasn't completed any step has no stage saved yet; report 0 so the
         // frontend can resume after the last completed step.
@@ -245,6 +248,20 @@ import java.util.stream.Collectors;
             userId,
             stage == null ? 0 : stage
         );
+    }
+
+    /** Last data step of the wizard; saving it completes the application. */
+    private static final int WIZARD_FINAL_STEP = 4;
+
+    @Override
+    public WizardProgressResponse getWizardProgress(String userId) {
+        // Read only the progress columns (not the full profile, which also loads user_status).
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
+        int stage = user.getVolunteerStage() == null ? 0 : user.getVolunteerStage();
+        String lastUpdatedAt = user.getVolunteerUpdateDate() == null ? null
+                : user.getVolunteerUpdateDate().toInstant().toString();
+        return new WizardProgressResponse(user.getId(), stage, stage >= WIZARD_FINAL_STEP, lastUpdatedAt);
     }
 
     private boolean isUserAddressAvailable(UserProfileResponse userProfile) {

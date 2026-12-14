@@ -252,4 +252,50 @@ class UserServiceImplTest {
 
         assertThat(userService.getWizardStatus("SID-W3").promotion_wizard_stage()).isEqualTo(3);
     }
+
+    @Test
+    void wizardProgressIsStepZeroWhenNotStarted() {
+        User user = new User();
+        user.setId("SID-P0");
+        when(userRepository.findById("SID-P0")).thenReturn(Optional.of(user));
+
+        var progress = userService.getWizardProgress("SID-P0");
+
+        assertThat(progress.userId()).isEqualTo("SID-P0");
+        assertThat(progress.lastCompletedStep()).isZero();
+        assertThat(progress.isCompleted()).isFalse();
+        assertThat(progress.lastUpdatedAt()).isNull();
+    }
+
+    @Test
+    void wizardProgressReturnsLastStepAndSaveTimeInUtc() {
+        User user = new User();
+        user.setId("SID-P2");
+        user.setVolunteerStage(2);
+        user.setVolunteerUpdateDate(java.time.ZonedDateTime.parse("2026-12-11T15:03:36-08:00[America/Los_Angeles]"));
+        when(userRepository.findById("SID-P2")).thenReturn(Optional.of(user));
+
+        var progress = userService.getWizardProgress("SID-P2");
+
+        assertThat(progress.lastCompletedStep()).isEqualTo(2);
+        assertThat(progress.isCompleted()).isFalse();
+        assertThat(progress.lastUpdatedAt()).isEqualTo("2026-12-11T23:03:36Z");
+    }
+
+    @Test
+    void wizardProgressIsCompletedAfterStepFour() {
+        User user = new User();
+        user.setId("SID-P4");
+        user.setVolunteerStage(4);
+        when(userRepository.findById("SID-P4")).thenReturn(Optional.of(user));
+
+        assertThat(userService.getWizardProgress("SID-P4").isCompleted()).isTrue();
+    }
+
+    @Test
+    void wizardProgressThrowsWhenUserMissing() {
+        when(userRepository.findById("SID-NONE")).thenReturn(Optional.empty());
+
+        assertThrows(UserNotFoundException.class, () -> userService.getWizardProgress("SID-NONE"));
+    }
 }
