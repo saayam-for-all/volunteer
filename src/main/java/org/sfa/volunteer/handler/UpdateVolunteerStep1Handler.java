@@ -14,7 +14,7 @@ import org.sfa.volunteer.dto.common.SaayamResponse;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.request.VolunteerRequest;
 import org.sfa.volunteer.dto.response.VolunteerResponse;
-import org.sfa.volunteer.dto.response.WizardStatusResponse;
+import org.sfa.volunteer.dto.response.WizardProgressResponse;
 import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.service.VolunteerService;
@@ -31,11 +31,14 @@ import java.util.Base64;
 import java.util.Map;
 
 /**
- * /v1/volunteer/VolunteerStep1: Step 1 (terms and conditions) of the "Become a Volunteer" wizard.
+ * Step 1 (terms and conditions) of the "Become a Volunteer" wizard, plus wizard progress.
  * <ul>
- *   <li>POST (or PUT) saves Step 1. Body: {"step": 1, "userId": "SID-...", "termsAndConditions": true}</li>
- *   <li>GET ?userId=SID-... returns the last completed wizard step, so the wizard can resume:
- *       {"userId": "SID-...", "promotion_wizard_stage": 0..4} (0 = not started)</li>
+ *   <li>POST (or PUT) /v1/volunteer/VolunteerStep1 saves Step 1.
+ *       Body: {"step": 1, "userId": "SID-...", "termsAndConditions": true}</li>
+ *   <li>GET /v1/volunteer/getVolunteerWizardProgress returns the signed-in user's progress, so the
+ *       wizard can resume (contract from webapp issue #1756). The user comes from the login token;
+ *       no userId is needed. Data: {"userId", "lastCompletedStep" (0 = not started),
+ *       "isCompleted", "lastUpdatedAt"}. An optional ?userId= must belong to the signed-in user.</li>
  * </ul>
  * The caller must be signed in, and the userId must belong to the signed-in user (the email
  * from the API Gateway authorizer claims). Responses:
@@ -100,15 +103,12 @@ public class UpdateVolunteerStep1Handler
         String userId = null;
         try {
             if (isGet) {
-                userId = userIdParam(event);
-                log.info("Step 1 [{}]: progress request; checking the caller owns this user", userId);
-                requireOwner(userId, callerEmail(event), "Not allowed to view another user's volunteer application");
-
+                userId = progressUserId(event);
                 log.info("Step 1 [{}]: reading wizard progress from users table", userId);
-                WizardStatusResponse status = userService.getWizardStatus(userId);
-                log.info("Step 1 [{}]: progress is stage {} (200)", userId, status.promotion_wizard_stage());
-                SaayamResponse<WizardStatusResponse> success = responseBuilder.buildSuccessResponse(
-                        SaayamStatusCode.SUCCESS, new Object[]{}, status);
+                WizardProgressResponse progress = userService.getWizardProgress(userId);
+                log.info("Step 1 [{}]: last completed step is {} (200)", userId, progress.lastCompletedStep());
+                SaayamResponse<WizardProgressResponse> success = responseBuilder.buildSuccessResponse(
+                        SaayamStatusCode.SUCCESS, new Object[]{}, progress);
                 return response.withStatusCode(200).withBody(OBJECT_MAPPER.writeValueAsString(success));
             }
 
@@ -130,6 +130,9 @@ public class UpdateVolunteerStep1Handler
         } catch (Forbidden e) {
             log.warn("Step 1 [{}] rejected (403): {}", userId, e.getMessage());
             return error(response, 403, SaayamStatusCode.FORBIDDEN, e.getMessage());
+        } catch (NoAccount e) {
+            log.warn("Step 1 rejected (404): no user record for the signed-in account");
+            return error(response, 404, SaayamStatusCode.USER_NOT_FOUND, "No user account found for the signed-in user");
         } catch (UserNotFoundException e) {
             log.warn("Step 1 [{}] rejected (404): user not found", userId);
             String msg = messageSourceUtil.getMessage(
@@ -186,17 +189,38 @@ public class UpdateVolunteerStep1Handler
         return request;
     }
 
-    /** userId for GET, from the query string (?userId=...) or a {userId} path parameter. */
+    /**
+     * The user whose progress GET returns: the signed-in user, found by the email in the login
+     * token. If the caller also passes a userId (query or path), it must belong to them.
+     */
+    private String progressUserId(APIGatewayProxyRequestEvent event) {
+        String email = callerEmail(event);
+        String requested = userIdParam(event);
+        if (requested != null) {
+            log.info("Step 1 [{}]: progress request; checking the caller owns this user", requested);
+            requireOwner(requested, email, "Not allowed to view another user's volunteer application");
+            return requested;
+        }
+        if (email == null || email.isBlank()) {
+            throw new Unauthorized("Sign in to become a volunteer");
+        }
+        log.info("Step 1: progress request; looking up the signed-in user");
+        try {
+            return userService.getUserIdByEmail(email.trim()).user_id();
+        } catch (UserNotFoundException e) {
+            // Don't echo the email back in the response.
+            throw new NoAccount();
+        }
+    }
+
+    /** Optional userId for GET, from the query string (?userId=...) or a {userId} path parameter. */
     private static String userIdParam(APIGatewayProxyRequestEvent event) {
         String userId = null;
         if (event.getQueryStringParameters() != null) userId = event.getQueryStringParameters().get("userId");
         if ((userId == null || userId.isBlank()) && event.getPathParameters() != null) {
             userId = event.getPathParameters().get("userId");
         }
-        if (userId == null || userId.isBlank()) {
-            throw new IllegalArgumentException("userId is required");
-        }
-        return userId.trim();
+        return userId == null || userId.isBlank() ? null : userId.trim();
     }
 
     private void requireOwner(String userId, String email, String forbiddenMessage) {
@@ -262,5 +286,9 @@ public class UpdateVolunteerStep1Handler
 
     private static final class Forbidden extends RuntimeException {
         Forbidden(String message) { super(message); }
+    }
+
+    /** The signed-in email has no user record. */
+    private static final class NoAccount extends RuntimeException {
     }
 }

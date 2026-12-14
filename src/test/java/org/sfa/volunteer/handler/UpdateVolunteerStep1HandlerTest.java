@@ -13,7 +13,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.sfa.volunteer.dto.request.VolunteerRequest;
 import org.sfa.volunteer.dto.response.VolunteerResponse;
-import org.sfa.volunteer.dto.response.WizardStatusResponse;
+import org.sfa.volunteer.dto.response.UserIdResponse;
+import org.sfa.volunteer.dto.response.WizardProgressResponse;
+import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.service.UserService;
 import org.sfa.volunteer.service.VolunteerService;
 import org.sfa.volunteer.util.MessageSourceUtil;
@@ -176,39 +178,59 @@ class UpdateVolunteerStep1HandlerTest {
         verifyNoInteractions(volunteerService);
     }
 
-    // GET: wizard progress, so the wizard can resume after the last completed step
+    // GET: wizard progress in the webapp's documented shape (webapp issue #1756)
 
     private static APIGatewayProxyRequestEvent get(Map<String, String> query, String email) {
         return request("GET", null, email).withQueryStringParameters(query);
     }
 
-    @Test
-    void returnsProgressForOwner() throws Exception {
-        when(userService.getWizardStatus(USER_ID)).thenReturn(new WizardStatusResponse(USER_ID, 1));
+    private static WizardProgressResponse progress(int step) {
+        return new WizardProgressResponse(USER_ID, step, step >= 4, step == 0 ? null : "2026-12-11T23:03:36Z");
+    }
 
-        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+    @Test
+    void returnsProgressForSignedInUserWithoutUserId() throws Exception {
+        when(userService.getUserIdByEmail(EMAIL)).thenReturn(new UserIdResponse(USER_ID));
+        when(userService.getWizardProgress(USER_ID)).thenReturn(progress(1));
+
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, EMAIL), null);
 
         assertThat(response.getStatusCode()).isEqualTo(200);
         assertCors(response);
         assertThat(response.getHeaders().get("Access-Control-Allow-Methods")).contains("GET");
-        assertThat(json(response).path("data").path("userId").asText()).isEqualTo(USER_ID);
-        assertThat(json(response).path("data").path("promotion_wizard_stage").asInt()).isEqualTo(1);
+        JsonNode data = json(response).path("data");
+        assertThat(data.path("userId").asText()).isEqualTo(USER_ID);
+        assertThat(data.path("lastCompletedStep").asInt()).isEqualTo(1);
+        assertThat(data.path("isCompleted").asBoolean()).isFalse();
+        assertThat(data.path("lastUpdatedAt").asText()).isEqualTo("2026-12-11T23:03:36Z");
         verifyNoInteractions(volunteerService);
     }
 
     @Test
-    void returnsStageZeroWhenNotStarted() throws Exception {
-        when(userService.getWizardStatus(USER_ID)).thenReturn(new WizardStatusResponse(USER_ID, 0));
+    void returnsStepZeroNot404WhenNotStarted() throws Exception {
+        when(userService.getUserIdByEmail(EMAIL)).thenReturn(new UserIdResponse(USER_ID));
+        when(userService.getWizardProgress(USER_ID)).thenReturn(progress(0));
+
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, EMAIL), null);
+
+        assertThat(response.getStatusCode()).isEqualTo(200);
+        assertThat(json(response).path("data").path("lastCompletedStep").asInt()).isZero();
+        assertThat(json(response).path("data").path("lastUpdatedAt").isNull()).isTrue();
+    }
+
+    @Test
+    void returnsProgressForOwnUserIdWhenGiven() throws Exception {
+        when(userService.getWizardProgress(USER_ID)).thenReturn(progress(4));
 
         APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
 
         assertThat(response.getStatusCode()).isEqualTo(200);
-        assertThat(json(response).path("data").path("promotion_wizard_stage").asInt()).isZero();
+        assertThat(json(response).path("data").path("isCompleted").asBoolean()).isTrue();
     }
 
     @Test
     void acceptsUserIdAsPathParameter() {
-        when(userService.getWizardStatus(USER_ID)).thenReturn(new WizardStatusResponse(USER_ID, 1));
+        when(userService.getWizardProgress(USER_ID)).thenReturn(progress(1));
 
         APIGatewayProxyRequestEvent event = request("GET", null, EMAIL).withPathParameters(Map.of("userId", USER_ID));
 
@@ -216,16 +238,8 @@ class UpdateVolunteerStep1HandlerTest {
     }
 
     @Test
-    void rejectsProgressWithoutUserIdWith400() {
-        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, EMAIL), null);
-
-        assertThat(response.getStatusCode()).isEqualTo(400);
-        assertCors(response);
-    }
-
-    @Test
     void rejectsSignedOutProgressWith401() {
-        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), null), null);
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, null), null);
 
         assertThat(response.getStatusCode()).isEqualTo(401);
         assertCors(response);
@@ -241,20 +255,23 @@ class UpdateVolunteerStep1HandlerTest {
     }
 
     @Test
-    void returns404ForProgressOfMissingUser() {
-        when(userService.userExists(USER_ID)).thenReturn(false);
+    void returns404WithoutEchoingEmailWhenSignedInUserHasNoRecord() throws Exception {
+        when(userService.getUserIdByEmail(EMAIL)).thenThrow(new UserNotFoundException(EMAIL));
 
-        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, EMAIL), null);
 
         assertThat(response.getStatusCode()).isEqualTo(404);
         assertCors(response);
+        assertThat(response.getBody()).doesNotContain(EMAIL);
+        assertThat(json(response).path("message").asText()).isEqualTo("No user account found for the signed-in user");
     }
 
     @Test
     void returns500WhenProgressReadFails() {
-        when(userService.getWizardStatus(USER_ID)).thenThrow(new IllegalStateException("db down"));
+        when(userService.getUserIdByEmail(EMAIL)).thenReturn(new UserIdResponse(USER_ID));
+        when(userService.getWizardProgress(USER_ID)).thenThrow(new IllegalStateException("db down"));
 
-        APIGatewayProxyResponseEvent response = handler.handleRequest(get(Map.of("userId", USER_ID), EMAIL), null);
+        APIGatewayProxyResponseEvent response = handler.handleRequest(get(null, EMAIL), null);
 
         assertThat(response.getStatusCode()).isEqualTo(500);
         assertCors(response);

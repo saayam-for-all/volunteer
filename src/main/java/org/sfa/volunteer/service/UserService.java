@@ -21,6 +21,9 @@ public interface UserService {
 
     WizardStatusResponse getWizardStatus(String userId);
 
+    /** Wizard progress for the Progress API (last completed step, completed flag, last save time). */
+    WizardProgressResponse getWizardProgress(String userId);
+
     AddressStatusResponse getAddressStatus(String userId);
 
     UserProfileResponse getUserProfileByEmail(String email);

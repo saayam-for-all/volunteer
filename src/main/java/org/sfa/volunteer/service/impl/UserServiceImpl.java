@@ -250,6 +250,20 @@ import java.util.stream.Collectors;
         );
     }
 
+    /** Last data step of the wizard; saving it completes the application. */
+    private static final int WIZARD_FINAL_STEP = 4;
+
+    @Override
+    public WizardProgressResponse getWizardProgress(String userId) {
+        // Read only the progress columns (not the full profile, which also loads user_status).
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
+        int stage = user.getVolunteerStage() == null ? 0 : user.getVolunteerStage();
+        String lastUpdatedAt = user.getVolunteerUpdateDate() == null ? null
+                : user.getVolunteerUpdateDate().toInstant().toString();
+        return new WizardProgressResponse(user.getId(), stage, stage >= WIZARD_FINAL_STEP, lastUpdatedAt);
+    }
+
     private boolean isUserAddressAvailable(UserProfileResponse userProfile) {
         return StringUtils.hasText(userProfile.countryName())
                 && StringUtils.hasText(userProfile.addressLine1())
