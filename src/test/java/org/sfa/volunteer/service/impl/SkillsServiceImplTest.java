@@ -106,6 +106,20 @@ class SkillsServiceImplTest {
     }
 
     @Test
+    void saveUserSkills_throwsInvalidCategory_whenCatIdIsInteger() {
+        SaveUserSkillsRequest request = SaveUserSkillsRequest.builder()
+                .userId("user-1")
+                .catIds(List.of("1"))
+                .build();
+
+        SkillsException ex = assertThrows(SkillsException.class,
+                () -> service.saveUserSkills(request));
+
+        assertThat(ex.getMessage()).contains(SaayamStatusCode.INVALID_SKILL_CATEGORY.toString());
+        verifyNoInteractions(userRepository, helpCategoryRepository, userSkillRepository);
+    }
+
+    @Test
     void saveUserSkills_throwsUserNotFound_whenUserDoesNotExist() {
         when(userRepository.existsById("unknown")).thenReturn(false);
 

@@ -47,6 +47,14 @@ public class SkillsServiceImpl implements SkillsService {
             throw SkillsException.badRequest(userId);
         }
 
+        List<String> nonLeafIds = catIds.stream()
+                .filter(id -> !id.matches("\\d+(\\.\\d+)+"))
+                .toList();
+        if (!nonLeafIds.isEmpty()) {
+            throw new SkillsException(
+                    SaayamStatusCode.INVALID_SKILL_CATEGORY.toString(), userId);
+        }
+
         if (!userRepository.existsById(userId)) {
             throw new UserNotFoundException(userId);
         }

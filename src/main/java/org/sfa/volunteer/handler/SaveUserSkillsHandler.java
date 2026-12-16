@@ -15,12 +15,17 @@ import org.sfa.volunteer.dto.response.SaveUserSkillsResponse;
 import org.sfa.volunteer.exception.SkillsException;
 import org.sfa.volunteer.exception.UserNotFoundException;
 import org.sfa.volunteer.service.SkillsService;
+import org.sfa.volunteer.util.Cors;
 import org.sfa.volunteer.util.MessageSourceUtil;
 import org.sfa.volunteer.util.ResponseBuilder;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
 
 public class SaveUserSkillsHandler implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
+
+    private static final Logger log = LoggerFactory.getLogger(SaveUserSkillsHandler.class);
 
     private final ObjectMapper objectMapper;
     private final SkillsService skillsService;
@@ -47,6 +52,7 @@ public class SaveUserSkillsHandler implements RequestHandler<APIGatewayProxyRequ
     @Override
     public APIGatewayProxyResponseEvent handleRequest(APIGatewayProxyRequestEvent requestEvent, Context context) {
         APIGatewayProxyResponseEvent response = new APIGatewayProxyResponseEvent();
+        response.setHeaders(Cors.headers("PUT,OPTIONS"));
 
         try {
             SaveUserSkillsRequest request = objectMapper.readValue(requestEvent.getBody(), SaveUserSkillsRequest.class);
@@ -89,6 +95,7 @@ public class SaveUserSkillsHandler implements RequestHandler<APIGatewayProxyRequ
             }
             response.setStatusCode(400);
         } catch (Exception e) {
+            log.error("Unhandled exception in SaveUserSkillsHandler: {}", e.getMessage(), e);
             String errorMessage = messageSourceUtil.getMessage(SaayamStatusCode.INTERNAL_SERVER_ERROR.getCode(), null);
 
             SaayamResponse<Void> errorResponse = responseBuilder.buildErrorResponse(
