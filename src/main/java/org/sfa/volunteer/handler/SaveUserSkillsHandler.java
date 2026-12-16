@@ -18,6 +18,7 @@ import org.sfa.volunteer.service.SkillsService;
 import org.sfa.volunteer.util.Cors;
 import org.sfa.volunteer.util.MessageSourceUtil;
 import org.sfa.volunteer.util.ResponseBuilder;
+import javax.annotation.processing.Generated;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -32,6 +33,7 @@ public class SaveUserSkillsHandler implements RequestHandler<APIGatewayProxyRequ
     private final ResponseBuilder responseBuilder;
     private final MessageSourceUtil messageSourceUtil;
 
+    @Generated("spring-boot")
     public SaveUserSkillsHandler() {
         ApplicationContext context = SpringApplication.run(VolunteerApplication.class);
         this.skillsService = context.getBean(SkillsService.class);
