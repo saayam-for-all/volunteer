@@ -35,7 +35,7 @@ public class SaveUserSkillsHandler
         implements RequestHandler<APIGatewayProxyRequestEvent, APIGatewayProxyResponseEvent> {
 
     private static final String ALLOWED_METHODS = "PUT,OPTIONS";
-    private static final int STEP = 2;
+    private static final int STEP = 3;
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
             .registerModule(new JavaTimeModule())

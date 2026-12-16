@@ -33,7 +33,7 @@ import static org.mockito.Mockito.when;
 class SaveUserSkillsHandlerTest {
 
     private static final String USER_ID = "SID-123";
-    private static final String VALID_BODY = "{\"step\":2,\"userId\":\"SID-123\",\"catIds\":[\"1.1\",\"4.3\"]}";
+    private static final String VALID_BODY = "{\"step\":3,\"userId\":\"SID-123\",\"catIds\":[\"1.1\",\"4.3\"]}";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Mock
@@ -156,19 +156,19 @@ class SaveUserSkillsHandlerTest {
         APIGatewayProxyResponseEvent response = handler.handleRequest(put(body), null);
 
         assertThat(response.getStatusCode()).isEqualTo(400);
-        assertThat(json(response).get("message").asText()).isEqualTo("step must be 2");
+        assertThat(json(response).get("message").asText()).isEqualTo("step must be 3");
         verifyNoInteractions(skillsService);
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 3, 0, 99})
+    @ValueSource(ints = {1, 2, 0, 99})
     void rejectsWrongStep(int step) throws Exception {
         String body = "{\"step\":" + step + ",\"userId\":\"SID-123\",\"catIds\":[\"1.1\"]}";
 
         APIGatewayProxyResponseEvent response = handler.handleRequest(put(body), null);
 
         assertThat(response.getStatusCode()).isEqualTo(400);
-        assertThat(json(response).get("message").asText()).isEqualTo("step must be 2");
+        assertThat(json(response).get("message").asText()).isEqualTo("step must be 3");
         verifyNoInteractions(skillsService);
     }
 

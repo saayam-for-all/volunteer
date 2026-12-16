@@ -40,7 +40,7 @@ class SkillsServiceImplTest {
     private SkillsServiceImpl service;
 
     private static SaveUserSkillsRequest request(String userId, List<String> catIds) {
-        return SaveUserSkillsRequest.builder().step(2).userId(userId).catIds(catIds).build();
+        return SaveUserSkillsRequest.builder().step(3).userId(userId).catIds(catIds).build();
     }
 
     // ── Happy path ────────────────────────────────────────────────────────────
