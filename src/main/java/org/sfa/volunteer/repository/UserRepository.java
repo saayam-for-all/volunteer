@@ -54,6 +54,10 @@ public interface UserRepository extends JpaRepository<User, String> {
     @Query("update User u set u.timeZone = :timezone where u.id = :userId")
     int updateAvailabilityTimezone(@Param("userId") String userId, @Param("timezone") String timezone);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.volunteerStage = :stage, u.volunteerUpdateDate = :now where u.id = :userId and (u.volunteerStage is null or u.volunteerStage < :stage)")
+    void advanceVolunteerStage(@Param("userId") String userId, @Param("stage") Integer stage, @Param("now") ZonedDateTime now);
+
     @Query("""
             select u from User u
             where
