@@ -61,10 +61,11 @@ saayam:
 zoom:
   api:
     base-url: https://api.zoom.us/v2
+  # Read from Parameter Store (zoom-cred.*) first, then the Lambda env vars ZOOM_OAUTH_*.
   oauth:
-    account-id: ${zoom-cred.ZOOM_OAUTH_ACCOUNT_ID:placeholder-account-id}
-    client-id: ${zoom-cred.ZOOM_OAUTH_CLIENT_ID:placeholder-client-id}
-    client-secret: ${zoom-cred.ZOOM_OAUTH_CLIENT_SECRET:placeholder-client-secret}
+    account-id: ${zoom-cred.ZOOM_OAUTH_ACCOUNT_ID:${ZOOM_OAUTH_ACCOUNT_ID:placeholder-account-id}}
+    client-id: ${zoom-cred.ZOOM_OAUTH_CLIENT_ID:${ZOOM_OAUTH_CLIENT_ID:placeholder-client-id}}
+    client-secret: ${zoom-cred.ZOOM_OAUTH_CLIENT_SECRET:${ZOOM_OAUTH_CLIENT_SECRET:placeholder-client-secret}}
 
 # ba#80: an unreachable SMTP server must not mark the whole service DOWN
 management:
