@@ -121,6 +121,13 @@ public class User {
     @JsonBackReference
     private UserStatus userStatus;
 
+    /**
+     * User's storage region: true = EU (Ireland), false = non-EU (Virginia),
+     * null = not yet known (e.g. Google sign-in before the user adds a country).
+     * Set from countries.is_eu_member in UserServiceImpl. Do not add @DynamicInsert
+     * to this entity: the column's DB default (FALSE) would then replace null and
+     * silently mark users with an unknown country as non-EU.
+     */
     @Column(name = "is_eu")
     private Boolean isEu;
     

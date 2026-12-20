@@ -42,6 +42,9 @@ import java.util.UUID;
 @Service
 public class IdentityDocumentStorageService {
 
+    static final String REGION_NOT_SET_MESSAGE =
+            "User storage region is not set; the user must add their country first";
+
     private final VolunteerService volunteerService;
     private final UserService userService;
     private final S3Client s3ClientUs;
@@ -214,9 +217,9 @@ public class IdentityDocumentStorageService {
 
         if (isEu == null) {
             throw new IdentityDocumentException(
-                    SaayamStatusCode.DOCUMENT_STORAGE_ERROR,
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "User storage region is not configured");
+                    SaayamStatusCode.USER_REGION_NOT_SET,
+                    HttpStatus.CONFLICT,
+                    REGION_NOT_SET_MESSAGE);
         }
 
         return isEu ? "eu-west-1" : "us-east-1";
