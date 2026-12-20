@@ -145,7 +145,7 @@ import java.util.stream.Collectors;
                 .lastUpdateDate(ZonedDateTime.now(ZoneId.of("UTC")))
                 .userStatus(userStatus)
                 .country(country)                            // null is fine
-                .isEu(regionFor(country))                    // null until country is known
+                .isEu(regionFor(country))                    // decided once, at creation (ADR)
                 .build();
 
         user = userRepository.save(user);
@@ -713,7 +713,6 @@ import java.util.stream.Collectors;
             Country country = countryRepository.findByCountryName(updateRequest.getCountry())
                     .orElseThrow(() -> new CountryNotFoundException(updateRequest.getCountry()));
             user.setCountry(country);
-            user.setIsEu(regionFor(country));
         }
 
         // Update additional details
@@ -777,14 +776,12 @@ import java.util.stream.Collectors;
     }
 
     /**
-     * Decides a user's storage region from their country.
-     * Returns null when the country is unknown (e.g. Google sign-in), so the region
-     * stays undetermined instead of defaulting to non-EU.
+     * Decides a new user's region from their country, per the database team's
+     * Multi-Region Data Residency ADR: the region is decided once, at creation.
+     * No country (e.g. Google sign-in) means non-EU, matching the Virginia
+     * users.is_eu DEFAULT FALSE.
      */
-    private static Boolean regionFor(Country country) {
-        if (country == null) {
-            return null;
-        }
-        return Boolean.TRUE.equals(country.getIsEuMember());
+    private static boolean regionFor(Country country) {
+        return country != null && Boolean.TRUE.equals(country.getIsEuMember());
     }
 }

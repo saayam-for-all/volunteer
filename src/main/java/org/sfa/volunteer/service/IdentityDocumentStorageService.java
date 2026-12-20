@@ -43,7 +43,7 @@ import java.util.UUID;
 public class IdentityDocumentStorageService {
 
     static final String REGION_NOT_SET_MESSAGE =
-            "User storage region is not set; the user must add their country first";
+            "User storage region (users.is_eu) is not set for this user";
 
     private final VolunteerService volunteerService;
     private final UserService userService;
