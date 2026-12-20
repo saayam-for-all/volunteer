@@ -145,6 +145,7 @@ import java.util.stream.Collectors;
                 .lastUpdateDate(ZonedDateTime.now(ZoneId.of("UTC")))
                 .userStatus(userStatus)
                 .country(country)                            // null is fine
+                .isEu(regionFor(country))                    // null until country is known
                 .build();
 
         user = userRepository.save(user);
@@ -712,6 +713,7 @@ import java.util.stream.Collectors;
             Country country = countryRepository.findByCountryName(updateRequest.getCountry())
                     .orElseThrow(() -> new CountryNotFoundException(updateRequest.getCountry()));
             user.setCountry(country);
+            user.setIsEu(regionFor(country));
         }
 
         // Update additional details
@@ -772,5 +774,17 @@ import java.util.stream.Collectors;
                     .secondaryPhone1(detail.getSecondaryPhone1())
                     .secondaryPhone2(detail.getSecondaryPhone2())
                     .build();
+    }
+
+    /**
+     * Decides a user's storage region from their country.
+     * Returns null when the country is unknown (e.g. Google sign-in), so the region
+     * stays undetermined instead of defaulting to non-EU.
+     */
+    private static Boolean regionFor(Country country) {
+        if (country == null) {
+            return null;
+        }
+        return Boolean.TRUE.equals(country.getIsEuMember());
     }
 }

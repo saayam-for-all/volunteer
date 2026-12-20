@@ -457,7 +457,7 @@ class IdentityDocumentStorageServiceTest {
         }
 
     @Test
-    void nullIsEuRejectsUpload() throws Exception {
+    void nullIsEuRejectsUploadWithConflict() throws Exception {
         when(userService.getIsEu(USER_ID)).thenReturn(null);
 
         IdentityDocumentException ex = assertThrows(
@@ -467,11 +467,11 @@ class IdentityDocumentStorageServiceTest {
                         validBase64, futureDate));
 
         assertEquals(
-                SaayamStatusCode.DOCUMENT_STORAGE_ERROR,
+                SaayamStatusCode.USER_REGION_NOT_SET,
                 ex.getStatusCode());
 
         assertEquals(
-                org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR,
+                org.springframework.http.HttpStatus.CONFLICT,
                 ex.getHttpStatus());
 
         verify(s3ClientUs, never())

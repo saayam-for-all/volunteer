@@ -2,12 +2,16 @@ package org.sfa.volunteer.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.sfa.volunteer.dto.request.CreateUserRequest;
 import org.sfa.volunteer.dto.request.UpdateUserProfileRequest;
 import org.sfa.volunteer.exception.UserNotFoundException;
+import org.sfa.volunteer.model.Country;
 import org.sfa.volunteer.model.User;
+import org.sfa.volunteer.model.UserStatus;
 import org.sfa.volunteer.repository.CountryRepository;
 import org.sfa.volunteer.repository.OrganizationRepository;
 import org.sfa.volunteer.repository.StateRepository;
@@ -251,5 +255,53 @@ class UserServiceImplTest {
         when(userRepository.findById("SID-W3")).thenReturn(Optional.of(user));
 
         assertThat(userService.getWizardStatus("SID-W3").promotion_wizard_stage()).isEqualTo(3);
+    }
+
+    // ---------- createUser: storage region (is_eu) ----------
+
+    @Test
+    void createUserWithEuCountrySetsIsEuTrue() {
+        Country germany = Country.builder().countryName("Germany").isEuMember(true).build();
+
+        User saved = createUserWithCountry("Germany", germany);
+
+        assertEquals(Boolean.TRUE, saved.getIsEu());
+    }
+
+    @Test
+    void createUserWithNonEuCountrySetsIsEuFalse() {
+        Country usa = Country.builder().countryName("United States").isEuMember(false).build();
+
+        User saved = createUserWithCountry("United States", usa);
+
+        assertEquals(Boolean.FALSE, saved.getIsEu());
+    }
+
+    @Test
+    void createUserWithoutCountryLeavesIsEuNull() {
+        // Google sign-in: no country yet, so the region is unknown rather than non-EU
+        User saved = createUserWithCountry(null, null);
+
+        assertNull(saved.getIsEu());
+        verify(countryRepository, never()).findByCountryName(any());
+    }
+
+    /** Runs createUser with the given country and returns the User that was saved. */
+    private User createUserWithCountry(String countryName, Country country) {
+        when(userStatusRepository.findById(1)).thenReturn(Optional.of(new UserStatus()));
+        if (countryName != null) {
+            when(countryRepository.findByCountryName(countryName)).thenReturn(Optional.of(country));
+        }
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        userService.createUser(CreateUserRequest.builder()
+                .name("Test User")
+                .email("test.user@example.com")
+                .country(countryName)
+                .build());
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(saved.capture());
+        return saved.getValue();
     }
 }
