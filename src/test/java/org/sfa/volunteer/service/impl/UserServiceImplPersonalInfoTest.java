@@ -288,36 +288,6 @@ class UserServiceImplPersonalInfoTest {
     // ---------- updatePersonalInfo: storage region (is_eu) ----------
 
     @Test
-    void addingEuCountrySetsIsEuTrue() {
-        user.setCountry(null);   // e.g. Google sign-in, country not given yet
-        user.setIsEu(null);
-        stubFindAndSave();
-        when(countryRepository.findByCountryName("Germany"))
-                .thenReturn(Optional.of(Country.builder().countryName("Germany").isEuMember(true).build()));
-
-        UpdatePersonalInfoRequest request = update();
-        request.setCountry("Germany");
-        userService.updatePersonalInfo(request);
-
-        assertThat(user.getIsEu()).isTrue();
-    }
-
-    @Test
-    void addingNonEuCountrySetsIsEuFalse() {
-        user.setCountry(null);
-        user.setIsEu(null);
-        stubFindAndSave();
-        when(countryRepository.findByCountryName("United States"))
-                .thenReturn(Optional.of(Country.builder().countryName("United States").isEuMember(false).build()));
-
-        UpdatePersonalInfoRequest request = update();
-        request.setCountry("United States");
-        userService.updatePersonalInfo(request);
-
-        assertThat(user.getIsEu()).isFalse();
-    }
-
-    @Test
     void updateWithoutCountryLeavesIsEuUnchanged() {
         user.setIsEu(true);
         stubFindAndSave();
@@ -331,8 +301,9 @@ class UserServiceImplPersonalInfoTest {
     }
 
     @Test
-    void changingCountryFromEuToNonEuUpdatesIsEu() {
-        // Safe for existing documents: reads use the bucket saved in each document's s3:// path
+    void changingCountryDoesNotChangeIsEu() {
+        // Region is decided at creation (ADR); moving regions means moving the profile
+        // between regional databases, which this method does not do.
         user.setCountry(Country.builder().countryName("Germany").isEuMember(true).build());
         user.setIsEu(true);
         stubFindAndSave();
@@ -343,7 +314,7 @@ class UserServiceImplPersonalInfoTest {
         request.setCountry("United States");
         userService.updatePersonalInfo(request);
 
-        assertThat(user.getIsEu()).isFalse();
         assertThat(user.getCountry().getCountryName()).isEqualTo("United States");
+        assertThat(user.getIsEu()).isTrue();
     }
 }

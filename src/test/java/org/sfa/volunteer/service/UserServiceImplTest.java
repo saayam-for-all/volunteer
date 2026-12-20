@@ -278,11 +278,11 @@ class UserServiceImplTest {
     }
 
     @Test
-    void createUserWithoutCountryLeavesIsEuNull() {
-        // Google sign-in: no country yet, so the region is unknown rather than non-EU
+    void createUserWithoutCountrySetsIsEuFalse() {
+        // Google sign-in: no country, so the user is created as non-EU (Virginia default, per the ADR)
         User saved = createUserWithCountry(null, null);
 
-        assertNull(saved.getIsEu());
+        assertEquals(Boolean.FALSE, saved.getIsEu());
         verify(countryRepository, never()).findByCountryName(any());
     }
 

@@ -122,11 +122,12 @@ public class User {
     private UserStatus userStatus;
 
     /**
-     * User's storage region: true = EU (Ireland), false = non-EU (Virginia),
-     * null = not yet known (e.g. Google sign-in before the user adds a country).
-     * Set from countries.is_eu_member in UserServiceImpl. Do not add @DynamicInsert
-     * to this entity: the column's DB default (FALSE) would then replace null and
-     * silently mark users with an unknown country as non-EU.
+     * User's region: true = EU (Ireland), false = non-EU (Virginia).
+     * Decided once, at creation, from countries.is_eu_member (see the database
+     * team's Multi-Region Data Residency ADR); a region change means moving the
+     * profile between regional databases, not flipping this flag.
+     * Always set explicitly in createUser: because this field is mapped, Hibernate
+     * inserts its value (including null) instead of using the column's DB default.
      */
     @Column(name = "is_eu")
     private Boolean isEu;
