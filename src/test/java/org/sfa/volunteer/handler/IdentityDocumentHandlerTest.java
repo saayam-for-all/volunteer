@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.sfa.volunteer.config.db.DbRegion;
+import org.sfa.volunteer.config.db.DbRegionContext;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.response.IdentityDocumentMetadata;
 import org.sfa.volunteer.exception.IdentityDocumentException;
@@ -561,5 +563,64 @@ class IdentityDocumentHandlerTest {
         );
 
         assertEquals(500, result.getStatusCode());
+    }
+
+    // ----------------------------------
+    // REGIONAL DATABASE ROUTING
+    // ----------------------------------
+
+    private static final String EU_USER_ID = "SID-EU-000-000-001";
+
+    @Test
+    void euUsersOwnershipCheckAndUploadRunInEuRegion() {
+        when(userService.isEmailOwnedByUser(EU_USER_ID, EMAIL)).thenAnswer(call -> {
+            assertEquals(DbRegion.EU, DbRegionContext.get());
+            return true;
+        });
+        when(storage.uploadBase64(eq(EU_USER_ID), anyInt(), any(), any(), any())).thenAnswer(call -> {
+            assertEquals(DbRegion.EU, DbRegionContext.get());
+            return Map.of("message", "ok");
+        });
+
+        APIGatewayProxyResponseEvent response = invoke("POST", BASE + "/upload",
+                uploadRequest().replace(USER_ID, EU_USER_ID));
+
+        assertEquals(200, response.getStatusCode());
+        assertNull(DbRegionContext.get());
+    }
+
+    @Test
+    void adminReadUsesTheDocumentOwnersRegion() throws Exception {
+        APIGatewayProxyRequestEvent event = request("POST", BASE + "/metadata",
+                documentRequest().replace(USER_ID, EU_USER_ID));
+        event.getRequestContext().setAuthorizer(Map.of(
+                "claims", Map.of("email", EMAIL, "cognito:groups", "Admins")));
+        when(volunteerService.getIdentityDocumentMetadata(EU_USER_ID, 1)).thenAnswer(call -> {
+            assertEquals(DbRegion.EU, DbRegionContext.get());
+            return null;
+        });
+
+        assertEquals(204, handler.handleRequest(event, null).getStatusCode());
+    }
+
+    @Test
+    void usUserRunsInUsRegion() throws Exception {
+        when(userService.isEmailOwnedByUser(USER_ID, EMAIL)).thenAnswer(call -> {
+            assertEquals(DbRegion.US, DbRegionContext.get());
+            return true;
+        });
+
+        assertEquals(204, invoke("POST", BASE + "/metadata", documentRequest()).getStatusCode());
+    }
+
+    @Test
+    void regionIsClearedWhenTheRequestFails() {
+        when(userService.isEmailOwnedByUser(EU_USER_ID, EMAIL)).thenReturn(false);
+
+        APIGatewayProxyResponseEvent response = invoke("POST", BASE + "/metadata",
+                documentRequest().replace(USER_ID, EU_USER_ID));
+
+        assertEquals(403, response.getStatusCode());
+        assertNull(DbRegionContext.get());
     }
 }
