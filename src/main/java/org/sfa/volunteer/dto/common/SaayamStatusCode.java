@@ -44,6 +44,8 @@ public enum SaayamStatusCode {
     DOCUMENT_NAME_REQUIRED("SAAAYAM-1318"),
     INVALID_DOCUMENT_EXPIRY("SAAAYAM-1319"),
     INVALID_DOCUMENT_FILE("SAAAYAM-1320"),
+    // 1321-1323 are used by the notification codes on test
+    USER_REGION_NOT_SET("SAAAYAM-1324"),
 
     // Server error codes (1350-1399)
     INTERNAL_SERVER_ERROR("SAAAYAM-1350"),

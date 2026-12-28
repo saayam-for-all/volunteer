@@ -40,6 +40,10 @@ public interface UserService {
 
     boolean userExists(String userId);
 
+    Boolean getIsEu(String userId);
+
+    boolean isEmailOwnedByUser(String userId, String email);
+
     String getUserIdByEmailForAuth(String email);
 
     UserPreferenceResponse updateUserPreferences(String userId, UserPreferenceRequest request) throws Exception;

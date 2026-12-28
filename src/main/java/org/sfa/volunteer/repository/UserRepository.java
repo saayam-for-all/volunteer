@@ -22,6 +22,14 @@ public interface UserRepository extends JpaRepository<User, String> {
     // fallback if lastUpdateDate is null/old data
     Optional<User> findFirstByPrimaryEmailAddressOrderByIdDesc(String email);
 
+    // Ownership check: confirms that this specific user id owns the given email.
+    boolean existsByIdAndPrimaryEmailAddressIgnoreCase(String id, String primaryEmailAddress);
+
+    // Reads only is_eu: loading the full User fails while this branch still maps
+    // columns that were renamed or removed in the database (e.g. user_category_id).
+    @Query("select u.isEu from User u where u.id = :userId")
+    Boolean findIsEuById(@Param("userId") String userId);
+
     @Query("""
             select u from User u
             where
