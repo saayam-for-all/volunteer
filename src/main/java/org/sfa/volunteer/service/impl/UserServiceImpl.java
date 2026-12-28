@@ -112,6 +112,7 @@ import java.util.stream.Collectors;
                 .userCategory(userCategory)
                 .userStatus(userStatus)
                 .country(country)
+                .isEu(regionFor(country))                    // decided once, at creation (ADR)
                 .build();
 
         // Save the User entity to the database
@@ -340,6 +341,22 @@ import java.util.stream.Collectors;
     public boolean userExists(String userId) {
         return userRepository.existsById(userId);
     }
+
+    @Override
+    public boolean isEmailOwnedByUser(String userId, String email) {
+        if (userId == null || userId.isBlank() || email == null || email.isBlank()) {
+            return false;
+        }
+        return userRepository.existsByIdAndPrimaryEmailAddressIgnoreCase(userId, email.trim());
+    }
+
+    @Override
+    public Boolean getIsEu(String userId) {
+        if (!userRepository.existsById(userId)) {
+            throw new UserNotFoundException(userId);
+        }
+        return userRepository.findIsEuById(userId);
+    }
     @Override
     public String getUserIdByEmailForAuth(String email) {
         if (email == null || email.isBlank()) {
@@ -406,5 +423,15 @@ import java.util.stream.Collectors;
                     .secondaryPhone1(detail.getSecondaryPhone1())
                     .secondaryPhone2(detail.getSecondaryPhone2())
                     .build();
+    }
+
+    /**
+     * Decides a new user's region from their country, per the database team's
+     * Multi-Region Data Residency ADR: the region is decided once, at creation.
+     * No country (e.g. Google sign-in) means non-EU, matching the Virginia
+     * users.is_eu DEFAULT FALSE.
+     */
+    private static boolean regionFor(Country country) {
+        return country != null && Boolean.TRUE.equals(country.getIsEuMember());
     }
 }

@@ -17,8 +17,8 @@ spring:
 saayam:
   s3:
     buckets:
-      euPrivate: eu-west-1
-      usPrivate: us-east-1
+      euPrivate: ${SAAYAM_S3_BUCKET_EU_PRIVATE:}
+      usPrivate: ${SAAYAM_S3_BUCKET_US_PRIVATE:}
     maxBytes: 2097152
     allowedMime: image/jpeg,image/png,image/webp
     keyPattern: users/%s/profile
