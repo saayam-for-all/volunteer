@@ -41,6 +41,16 @@ public class GlobalExceptionHandler {
                                 errorMessage);
         }
 
+        @ExceptionHandler(IllegalArgumentException.class)
+        @ResponseStatus(HttpStatus.BAD_REQUEST)
+        @ResponseBody
+        public <T> SaayamResponse<T> handleIllegalArgumentException(
+                        IllegalArgumentException exception, WebRequest request) {
+                log.error("IllegalArgumentException: {}", exception.getMessage());
+                return responseBuilder.buildErrorResponse(HttpStatus.BAD_REQUEST.value(),
+                                SaayamStatusCode.BAD_REQUEST, exception.getMessage());
+        }
+
         @ExceptionHandler(UserCategoryNotFoundException.class)
         @ResponseBody
         public <T> SaayamResponse<T> handleUserCategoryNotFoundException(UserCategoryNotFoundException exception,
@@ -111,17 +121,17 @@ public class GlobalExceptionHandler {
                                         exception.getStatusCode(),
                                         errorMessage));
         }
-        @ExceptionHandler(UserOrganizationNotFoundException.class)
+        @ExceptionHandler(OrganizationNotFoundException.class)
+        @ResponseStatus(HttpStatus.NOT_FOUND)
         @ResponseBody
-        public <T> SaayamResponse<T> handleUserOrganizationNotFoundException(
-                        UserOrganizationNotFoundException exception,
-                        WebRequest request) {
-                String errorMessage = messageSourceUtil.getMessage(SaayamStatusCode.ORGANIZATION_NOT_FOUND.getCode(),
-                                new Object[] { exception.getUserId() });
-                log.error("UserOrganizationNotFoundException: {}", errorMessage);
-                return responseBuilder.buildErrorResponse(HttpStatus.NOT_FOUND.value(),
-                                SaayamStatusCode.ORGANIZATION_NOT_FOUND,
-                                errorMessage);
+        public <T> SaayamResponse<T> handleOrganizationNotFoundException(
+                OrganizationNotFoundException exception, WebRequest request) {
+                    String errorMessage = messageSourceUtil.getMessage(
+                        SaayamStatusCode.ORGANIZATION_NOT_FOUND.getCode(),
+                        new Object[] { exception.getOrgId() });
+        log.error("OrganizationNotFoundException: {}", exception.getOrgId());
+        return responseBuilder.buildErrorResponse(HttpStatus.NOT_FOUND.value(),
+                        SaayamStatusCode.ORGANIZATION_NOT_FOUND, errorMessage);
         }
 
         @ExceptionHandler(CountryNotFoundException.class)
