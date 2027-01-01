@@ -13,6 +13,8 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import lombok.extern.slf4j.Slf4j;
 import org.sfa.volunteer.VolunteerApplication;
+import org.sfa.volunteer.config.db.DbRegion;
+import org.sfa.volunteer.config.db.DbRegionContext;
 import org.sfa.volunteer.dto.common.SaayamStatusCode;
 import org.sfa.volunteer.dto.request.GetIdentityDocumentRequest;
 import org.sfa.volunteer.dto.request.UploadIdentityDocumentRequest;
@@ -230,6 +232,9 @@ public class IdentityDocumentHandler implements
             return error(response, 500,
                     SaayamStatusCode.INTERNAL_SERVER_ERROR,
                     message(SaayamStatusCode.INTERNAL_SERVER_ERROR));
+        } finally {
+            // Lambda reuses this thread; never leak one user's region into the next request.
+            DbRegionContext.clear();
         }
     }
 
@@ -315,6 +320,8 @@ public class IdentityDocumentHandler implements
     }
 
         private void authorizeRead(String userId, Caller caller) {
+                // Before the first query: the document owner's data lives in their region's DB.
+                DbRegionContext.set(DbRegion.fromUserId(userId));
                 IdentityDocumentAuthorizer.requireReadAccess(
                         userService,
                         userId,
@@ -324,6 +331,8 @@ public class IdentityDocumentHandler implements
         }
 
         private void authorizeWrite(String userId, Caller caller) {
+                // Before the first query: the document owner's data lives in their region's DB.
+                DbRegionContext.set(DbRegion.fromUserId(userId));
                 IdentityDocumentAuthorizer.requireWriteAccess(
                         userService,
                         userId,

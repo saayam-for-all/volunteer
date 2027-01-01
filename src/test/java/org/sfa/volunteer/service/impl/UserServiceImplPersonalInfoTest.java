@@ -284,4 +284,37 @@ class UserServiceImplPersonalInfoTest {
                 .isInstanceOf(CountryNotFoundException.class);
         verify(userRepository, never()).save(any(User.class));
     }
+
+    // ---------- updatePersonalInfo: storage region (is_eu) ----------
+
+    @Test
+    void updateWithoutCountryLeavesIsEuUnchanged() {
+        user.setIsEu(true);
+        stubFindAndSave();
+
+        UpdatePersonalInfoRequest request = update();
+        request.setCity("Berlin");   // no country in the request
+        userService.updatePersonalInfo(request);
+
+        assertThat(user.getIsEu()).isTrue();
+        verify(countryRepository, never()).findByCountryName(any());
+    }
+
+    @Test
+    void changingCountryDoesNotChangeIsEu() {
+        // Region is decided at creation (ADR); moving regions means moving the profile
+        // between regional databases, which this method does not do.
+        user.setCountry(Country.builder().countryName("Germany").isEuMember(true).build());
+        user.setIsEu(true);
+        stubFindAndSave();
+        when(countryRepository.findByCountryName("United States"))
+                .thenReturn(Optional.of(Country.builder().countryName("United States").isEuMember(false).build()));
+
+        UpdatePersonalInfoRequest request = update();
+        request.setCountry("United States");
+        userService.updatePersonalInfo(request);
+
+        assertThat(user.getCountry().getCountryName()).isEqualTo("United States");
+        assertThat(user.getIsEu()).isTrue();
+    }
 }

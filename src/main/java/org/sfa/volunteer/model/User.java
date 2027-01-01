@@ -121,6 +121,14 @@ public class User {
     @JsonBackReference
     private UserStatus userStatus;
 
+    /**
+     * User's region: true = EU (Ireland), false = non-EU (Virginia).
+     * Decided once, at creation, from countries.is_eu_member (see the database
+     * team's Multi-Region Data Residency ADR); a region change means moving the
+     * profile between regional databases, not flipping this flag.
+     * Always set explicitly in createUser: because this field is mapped, Hibernate
+     * inserts its value (including null) instead of using the column's DB default.
+     */
     @Column(name = "is_eu")
     private Boolean isEu;
     

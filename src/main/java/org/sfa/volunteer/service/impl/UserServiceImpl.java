@@ -157,6 +157,7 @@ import org.springframework.util.StringUtils;
                 .lastUpdateDate(ZonedDateTime.now(ZoneId.of("UTC")))
                 .userStatus(userStatus)
                 .country(country)                            // null is fine
+                .isEu(regionFor(country))                    // decided once, at creation (ADR)
                 .build();
 
         user = userRepository.save(user);
@@ -249,10 +250,13 @@ import org.springframework.util.StringUtils;
     @Override
     public WizardStatusResponse getWizardStatus(String userId) {
         UserProfileResponse userProfile = getUserProfileById(userId);
+        Integer stage = userProfile.promotionWizardStage();
 
+        // A user who hasn't completed any step has no stage saved yet; report 0 so the
+        // frontend can resume after the last completed step.
         return new WizardStatusResponse(
             userId,
-            userProfile.promotionWizardStage()
+            stage == null ? 0 : stage
         );
     }
 
@@ -820,5 +824,15 @@ import org.springframework.util.StringUtils;
                     .secondaryPhone1(detail.getSecondaryPhone1())
                     .secondaryPhone2(detail.getSecondaryPhone2())
                     .build();
+    }
+
+    /**
+     * Decides a new user's region from their country, per the database team's
+     * Multi-Region Data Residency ADR: the region is decided once, at creation.
+     * No country (e.g. Google sign-in) means non-EU, matching the Virginia
+     * users.is_eu DEFAULT FALSE.
+     */
+    private static boolean regionFor(Country country) {
+        return country != null && Boolean.TRUE.equals(country.getIsEuMember());
     }
 }
