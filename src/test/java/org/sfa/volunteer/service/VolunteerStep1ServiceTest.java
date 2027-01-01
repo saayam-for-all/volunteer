@@ -1,5 +1,6 @@
 package org.sfa.volunteer.service;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,7 +17,9 @@ import org.sfa.volunteer.model.User;
 import org.sfa.volunteer.model.Volunteer;
 import org.sfa.volunteer.repository.UserRepository;
 import org.sfa.volunteer.repository.VolunteerRepository;
+import org.sfa.volunteer.repository.VolunteerUserAvailabilityRepository;
 import org.sfa.volunteer.service.impl.VolunteerServiceImpl;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -38,9 +41,16 @@ class VolunteerStep1ServiceTest {
     private VolunteerRepository volunteerRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private VolunteerUserAvailabilityRepository userAvailabilityRepository;
 
     @InjectMocks
     private VolunteerServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(service, "userAvailabilityRepository", userAvailabilityRepository);
+    }
 
     private static VolunteerRequest accepted() {
         return VolunteerRequest.builder().step(1).userId(USER_ID).termsAndConditions(true).build();
@@ -54,7 +64,12 @@ class VolunteerStep1ServiceTest {
     }
 
     private void saveReturnsArgument() {
-        when(volunteerRepository.saveAndFlush(any(Volunteer.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(volunteerRepository.saveAndFlush(any(Volunteer.class))).thenAnswer(inv -> {
+            Volunteer volunteer = inv.getArgument(0);
+            // Mirror the @MapsId assignment that happens when JPA flushes a new volunteer.
+            volunteer.setId(volunteer.getUser().getId());
+            return volunteer;
+        });
     }
 
     @Test
